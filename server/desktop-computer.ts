@@ -1,9 +1,10 @@
+import { readFileSync } from "node:fs";
 import { userErrorThrown } from "./user-errors.ts";
 // "This computer" is the desktop app's own computer, and only the server the app launched may drive it. The app proves
 // that by handing the driver connection to that one child over Electron's private utility-process port, which only the
-// app's main process can write to and which plain Node never has. No file, environment variable or HTTP route supplies
-// it, so a second OpenMausBot server on the same computer (a copy run from source, a demo, a test) never finds this
-// computer, even with the app's own record of its driver in reach. A Mac shared with My Cloud goes through lending, not here.
+// app's main process can write to and which plain Node never has. A Mac shared with My Cloud goes through lending, not here.
+// LOCAL PATCH (see LOCAL-COMPUTER-PATCH.md): a terminal install may supply the same grant out of band through
+// OMB_LOCAL_COMPUTER_GRANT or OMB_LOCAL_COMPUTER_GRANT_FILE. Without those variables the upstream behavior is unchanged.
 import { THIS_COMPUTER_NOT_READY } from "../shared/your-computer.ts";
 import { cuaUnavailableReason, decodeCuaConnection, type LocalComputerConnection } from "./local-computer.ts";
 import { whereWorksControl } from "./surface.ts";
@@ -48,8 +49,24 @@ export function createDesktopComputer({
   };
 }
 
-/** The one this server hears from, if it was launched by the desktop app. */
-export const desktopComputer = createDesktopComputer();
+/** LOCAL PATCH: a grant supplied by a terminal host instead of the desktop app's private port. */
+function injectedLocalComputerGrant(): unknown | null {
+  const file = process.env.OMB_LOCAL_COMPUTER_GRANT_FILE;
+  try {
+    const raw = process.env.OMB_LOCAL_COMPUTER_GRANT ?? (file ? readFileSync(file, "utf8") : null);
+    return raw ? JSON.parse(raw) : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The one this server hears from, if it was launched by the desktop app (or a local patch supplied a grant). */
+export const desktopComputer = (() => {
+  const desktop = createDesktopComputer();
+  const connection = injectedLocalComputerGrant();
+  if (connection !== null) desktop.receive({ type: DESKTOP_COMPUTER_GRANT, connection });
+  return desktop;
+})();
 
 /** Why a turn cannot use this computer, in words for the person and the bot alike. */
 export function thisComputerNotReady(desktop: DesktopComputer = desktopComputer, platform: NodeJS.Platform = process.platform): string {

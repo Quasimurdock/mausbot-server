@@ -48,3 +48,8 @@ deploy/podman/.env
 deploy/podman/.env.*
 !deploy/podman/.env.example
 /.env
+
+# local-computer patch runtime files (never source)
+local-computer-grant.json
+local-computer-grant.json.*.tmp
+.openmausbot-server/
