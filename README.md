@@ -1,8 +1,9 @@
 > [!IMPORTANT]
-> **Unofficial fork.** The `local` branch is OpenMausBot v0.1.215 source with a local, unsupported
-> "This computer" grant patch for headless terminal servers. `main` follows upstream and does not carry
-> the patch. This is not maintained or endorsed by the upstream project. Read
-> [LOCAL-COMPUTER-PATCH.md](LOCAL-COMPUTER-PATCH.md) before enabling it.
+> **Unofficial fork.** The `local` branch tracks upstream `main` and adds a local, unsupported
+> "This computer" grant patch for headless terminal servers. At this sync it is upstream `main`
+> `1415e3151` (which includes v0.1.215) plus the patch. `main` in this repository also follows
+> upstream and does not carry the patch. This is not maintained or endorsed by the upstream project.
+> Read [LOCAL-COMPUTER-PATCH.md](LOCAL-COMPUTER-PATCH.md) before enabling it.
 
 <div align="center">
 

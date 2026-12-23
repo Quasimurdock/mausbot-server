@@ -1,17 +1,19 @@
 # Local-computer grant patch
 
-This is an **unofficial** fork of OpenMausBot. The `local` branch is based on
-OpenMausBot v0.1.215 (`milind-soni/OpenMausBot` tag `v0.1.215`, source commit
-`1511bc0376b3e11d99073f67c7574ce36cd74820`) with an additional local patch.
-`main` follows upstream and does not contain the patch. This is not maintained
-or endorsed by the upstream project. The upstream license and notices are
+This is an **unofficial** fork of OpenMausBot. The `local` branch tracks upstream
+`main` and adds a local patch. At this sync it sits on upstream `main`
+`1415e3151` (which includes OpenMausBot v0.1.215, tag `v0.1.215`, commit
+`1511bc0376b3e11d99073f67c7574ce36cd74820`, plus 95 later commits). `main`
+follows upstream and does not contain the patch. This is not maintained or
+endorsed by the upstream project. The upstream license and notices are
 preserved.
 
 ## Branch layout and upstream updates
 
 - `main` is the upstream `main` branch (fast-forwardable from
   `milind-soni/OpenMausBot`).
-- `local` is v0.1.215 plus this patch and is the default branch of this fork.
+- `local` is upstream `main` plus this patch and is the default branch of this
+  fork. It merges upstream `main`; the local patch remains a separate commit.
 
 To take upstream updates, sync `main` from upstream first (GitHub's **Sync
 fork**, or `git fetch upstream && git merge --ff-only upstream/main`), then
