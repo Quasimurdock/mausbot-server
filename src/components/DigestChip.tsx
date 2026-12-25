@@ -124,9 +124,10 @@ export function CompactionChip({ message, onNewChat }: { message: Message; onNew
     );
   }
   const excerpts = message.compaction?.summary.startsWith(EXCERPT_SUMMARY_HEADER);
+  const continued = message.compaction?.by === "new_context";
   const chip = message.compaction ? (
     <details className={COMPACTION_CHIP} data-testid="compaction-chip">
-      <summary className="cursor-pointer font-medium">{t(excerpts ? "chat.compactionExcerptTitle" : "chat.compactionTitle")}</summary>
+      <summary className="cursor-pointer font-medium">{t(continued ? "chat.compaction.byNewContext" : excerpts ? "chat.compactionExcerptTitle" : "chat.compactionTitle")}</summary>
       <p className="mt-2">{t(excerpts ? "chat.compactionExcerptHint" : "chat.compactionHint")}</p>
       <p className="mt-2 whitespace-pre-wrap break-words">{message.compaction.summary}</p>
     </details>

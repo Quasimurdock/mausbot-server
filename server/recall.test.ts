@@ -1,4 +1,4 @@
-import { rmSync, utimesSync, writeFileSync } from "node:fs";
+import { mkdirSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { citationAttachment, serializeCitation } from "../src/lib/citations.ts";
@@ -113,6 +113,16 @@ describe("recall from memory files", () => {
     const block = buildRecall({ botId: BOT, message: "book a table, any restaurants?", threadIds: [], label: () => "", author: () => "" });
     expect(block?.text).toContain("memory/dining.md");
     expect(block?.text).toContain("Loves pasta");
+  });
+
+  it("never recalls session notes under memory/sessions, while topics still match", () => {
+    writeMemoryTopic(BOT, "catering.md", "- Catering: the pasta station opens at six for the dinner booking\n");
+    const sessions = join(WORKSPACES_DIR, BOT, "memory", "sessions");
+    mkdirSync(sessions, { recursive: true });
+    writeFileSync(join(sessions, "thread-1.md"), "---\nwindow: 2\n---\n\n# Goal\nBook the pasta dinner tonight\n", "utf8");
+    const hits = memoryPassages(BOT, "pasta dinner tonight booking").map((p) => p.label);
+    expect(hits).toContain("memory/catering.md");
+    expect(hits.some((label) => label.startsWith("memory/sessions/"))).toBe(false);
   });
 
   it("finds a topic from the readable quote even when its citation marker fills the query budget", () => {

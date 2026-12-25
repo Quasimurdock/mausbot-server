@@ -17,6 +17,7 @@ import { AppMessageRate, appContextBlock, prepareAppMessage } from "../chat-apps
 import { prepareWidgetPress, reopenCancelledPress } from "../chat-widgets.ts";
 import type { ModelSelection, SteerOutcome } from "../contracts.ts";
 import { parseDataContext, type DataContext } from "../data-context.ts";
+import type { ContextManagementStatus } from "../../shared/context-management.ts";
 import { OPEN_PAGE_BAD, openPageBlock } from "../open-page.ts";
 import { BROWSER_PAGE_BAD, browserPageBlock } from "../browser-page.ts";
 import { carriesDemonstration, carriesFileComment, preparePointed } from "../pointed.ts";
@@ -90,6 +91,8 @@ export interface BotMessageRouteDeps extends RequestAnswers {
     threadId?: string; replyTo?: Message; sendId?: string; sender?: ResolvedSender; trigger?: UsageTrigger; relayed?: boolean;
     dataContext?: DataContext; compactOnly?: boolean; cardContinuation?: boolean; editedMessageId?: string;
   }): Promise<Message>;
+  /** The composer panel's context-management reading for a conversation, from the server's own state; null when it cannot be assembled. */
+  contextManagement?(bot: BotRecord, threadId: string): ContextManagementStatus | null;
   /** Retry on a line a caller sent through the Bot API, run as that call ran (bot-api-host.ts); null for any other line. */
   botApiWorking?(botId: string, threadId: string): boolean;
   botApiRetry?(botId: string, threadId: string, source: Message, sendId?: string): Promise<Message | null>;
@@ -615,7 +618,8 @@ export function createBotMessageRoutes(deps: BotMessageRouteDeps): RouteHandler 
       const stale = () => engineSessionOutdated(store, bot.id, bot.threadId);
       const breakdown = stale() ? null : await registry.get(bot.modelSelection.instanceId)?.adapter
         .contextBreakdown?.(bot.threadId, { signal: AbortSignal.timeout(CONTEXT_BREAKDOWN_WAIT_MS) }) ?? null;
-      return json(res, 200, { threadId: bot.threadId, breakdown: stale() ? null : breakdown });
+      const management = (() => { try { return deps.contextManagement?.(bot, bot.threadId) ?? null; } catch { return null; } })();
+      return json(res, 200, { threadId: bot.threadId, breakdown: stale() ? null : breakdown, management });
     }
 
     m = path.match(/^\/api\/bots\/([\w-]+)\/messages\/([\w-]+)\/edit$/);

@@ -10,13 +10,21 @@ const completeCall = {
 };
 
 describe("output-limit continuation", () => {
-  it("accepts visible reasoning, but not empty output or local tool text", () => {
+  it("continues any length cut except a local model's, even when the cut reply carries no text", () => {
     const state = { count: 0 };
     const completion = { finishReason: "length", text: "", reasoning: "thinking" };
     expect(cutReplyWillContinue(state, completion, false)).toBe(true);
     expect(cutReplyWillContinue(state, completion, true)).toBe(false);
-    expect(cutReplyWillContinue(state, { ...completion, reasoning: "" }, false)).toBe(false);
+    expect(cutReplyWillContinue(state, { ...completion, reasoning: "" }, false)).toBe(true);
+    expect(cutReplyWillContinue(state, { ...completion, finishReason: "stop", reasoning: "" }, false)).toBe(false);
     expect(state.count).toBe(0);
+  });
+
+  it("drops a half-streamed tool call when the reply was cut at the output limit", () => {
+    const calls = new ChatToolCalls();
+    calls.add([{ index: 0, ...completeCall, function: { ...completeCall.function, arguments: "{\"path\":" } }], true);
+    expect(calls.finish("length", false)).toEqual([]);
+    expect(calls.finish("tool_calls", false)).toHaveLength(1);
   });
 });
 

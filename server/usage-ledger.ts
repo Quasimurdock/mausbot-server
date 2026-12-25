@@ -321,7 +321,7 @@ export function triggerKey(trigger: UsageTrigger): string {
     case "routine":
       return `routine:${trigger.routineId ?? trigger.label ?? "unknown"}`;
     case "helper":
-      return "helper";
+      return trigger.job === "compaction" ? "helper:compaction" : "helper";
     default:
       return "bot";
   }
@@ -336,7 +336,7 @@ export function triggerLabel(trigger: UsageTrigger): string {
     case "routine":
       return trigger.routineId === PRIVATE_ROUTINE.routineId ? PRIVATE_ROUTINE.label : `Routine: ${trigger.label ?? trigger.routineId ?? "unknown"}`;
     case "helper":
-      return "Helper model";
+      return trigger.job === "compaction" ? "Context summary" : "Helper model";
     default:
       return "Bot to bot";
   }

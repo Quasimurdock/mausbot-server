@@ -12,6 +12,8 @@ import { noteToolBudget } from "../tool-budgets.ts";
 import { chatToolLimitFor, chatToolLimitKey } from "../tool-count-limit.ts";
 import { conversationServerRank } from "../tool-usage.ts";
 import { modelContextWindow } from "../model-context-window.ts";
+import { contextWindowFor } from "../context-budget.ts";
+import { prepareTurnMessages, shrinkBeforeGivingUp } from "../context-management/prepare.ts";
 import { assertImageTransport, chatImageBudget, chatToolImages, chatUserContent, type ChatContentPart } from "./chat-images.ts";
 import { promptHalves, volatileContextNote, withContextNote } from "./prompt-split.ts";
 import { createChatToolApproval, refusal } from "./chat-tool-approval.ts";
@@ -220,6 +222,7 @@ export function createOpenAIChatRuntime<Config>(options: RuntimeOptions<Config>)
     tools: ChatToolDefinition[] = [],
     variant?: string, threadId?: string, { onUsage, maxOutputTokens, headerContext }: Pick<TextGenerationOptions, "onUsage" | "maxOutputTokens"> & { headerContext?: RuntimeHeaderContext } = {},
   ): Promise<Completion> => {
+    messages = prepareTurnMessages(messages, { model, window: contextWindowFor(model, options.models()), threadId, maxOutputTokens });
     const release = options.localModel ? await localServerTurn(options.apiUrl, signal, options.localConcurrency) : undefined;
     const timeoutController = new AbortController();
     let idleTimer: NodeJS.Timeout | null = null;
@@ -587,6 +590,7 @@ export function createOpenAIChatRuntime<Config>(options: RuntimeOptions<Config>)
             ...(process.env.OPENMAUS_LOG_CHAT_REQUESTS === "1" ? { messages, tools: tools.definitions } : {}) });
           let attempt = 0;
           let resends = 0;
+          let lengthShrunk = false;
           let completion: Completion, prefix = "", willContinue = false, cutOff = false, busyRetries = 0;
           for (;;) {
             const trimmed = textTrim.fit(resends ? undefined : room, messages, request, tools.definitions, [model, windowOf(model), turn.variant, turn.toolScope, turn.guestConfined, turn.linkLimited, turn.approvalMode]);
@@ -723,6 +727,15 @@ export function createOpenAIChatRuntime<Config>(options: RuntimeOptions<Config>)
             continue;
           }
           if (!completion.toolCalls.length) {
+            if (!lengthShrunk && completion.finishReason === "length" && !(options.localModel && tools.definitions.length) && !cutReplyWillContinue(cutReplies, completion, false)) {
+              const shrunk = shrinkBeforeGivingUp(messages);
+              if (shrunk?.changed) {
+                lengthShrunk = true;
+                messages.splice(0, messages.length, ...shrunk.messages);
+                emit({ ...base(turn.threadId, turnId), type: "turn.retrying", attempt: 1, delayMs: 0, reason: "context_full" });
+                continue;
+              }
+            }
             if (cutReplyContinues(cutReplies, completion, Boolean(options.localModel && tools.definitions.length))) {
               messages.push(assistantReply(model, completion, completion.text), { role: "user", content: CUT_REPLY_NOTE });
               continue;

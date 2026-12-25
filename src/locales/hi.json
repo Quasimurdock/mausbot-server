@@ -1562,6 +1562,8 @@
   "usage.history.export": "CSV निर्यात करें",
   "usage.history.owner": "यह कंप्यूटर",
   "usage.history.botToBot": "बॉट से बॉट",
+  "usage.history.contextSummary": "Context summary",
+  "usage.history.helperModel": "Helper model",
   "usage.history.routine": "रूटीन: {name}",
   "usage.page.subtitle": "समय और पैसा कहाँ गया: हर रन, उसमें शामिल किए गए बॉट और उनका उठाया हर कदम।",
   "usage.page.today": "आज",
@@ -4985,5 +4987,6 @@
   "approval.action.allowTurn": "इस अनुरोध के लिए अनुमति दें",
   "approval.action.allowTurnHint": "मौजूदा टर्न पूरा होने तक इस टूल को अनुमति दें; कुछ भी सेव नहीं होगा",
   "routines.event.botsOwnRuns": "इन {count} बॉट में से हर एक इसे अलग से चलाता है।",
-  "voice.microphone.lost": "आपका चुना माइक्रोफ़ोन डिस्कनेक्ट हो गया, इसलिए कॉल आपको नहीं सुन सकती। उसे फिर से जोड़ें, या सेटिंग्स में दूसरा माइक्रोफ़ोन चुनें, फिर कॉल दोबारा शुरू करें।"
+  "voice.microphone.lost": "आपका चुना माइक्रोफ़ोन डिस्कनेक्ट हो गया, इसलिए कॉल आपको नहीं सुन सकती। उसे फिर से जोड़ें, या सेटिंग्स में दूसरा माइक्रोफ़ोन चुनें, फिर कॉल दोबारा शुरू करें।",
+  "settings.ai.context": "Context management"
 }

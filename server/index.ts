@@ -16,8 +16,9 @@ import { basename, join } from "node:path";
 import { authorizeExternalRuntime, externalRuntimeIsActive, type ExternalRuntimeGrant } from "./external-runtime.ts";
 import { z } from "zod";
 import { DEFAULT_REBUILD_BYTES } from "./context-rebuild.ts";
+import { contextSettings, setContextManagementHost } from "./context-management/settings.ts"; import { managementStatus } from "./context-management/status.ts"; import { noteNewContext, noteThrash, pendingNewContext, readSessionMemory, thrashCooling } from "./context-management/session-memory.ts";
 import { claudeCompactionDisabled, createConversationCompaction } from "./host/conversation-compaction.ts"; import { createResumeCheck, createSessionHandoffs, latestCompaction, codexSessionRoute } from "./host/resume-check.ts";
-import { compactionReading, knownContextWindow } from "./context-budget.ts"; import { autoCompactWindow } from "./drivers/claude.ts";
+import { compactionReading, knownContextWindow, lastContextReading } from "./context-budget.ts"; import { autoCompactWindow } from "./drivers/claude.ts";
 import { RoomContextTracker, roomCompactTokens, roomResetNote } from "./room-context.ts";
 import { createRoomTranscript, GROUP_CONTEXT_MESSAGES } from "./host/room-transcript.ts"; import { admitRoomThread, askedRoomThreadId, createRoomPostEligibility, roomPostThread, titlePostThread } from "./host/room-post-thread.ts"; import { createRoomPlanStore } from "./room-plan-store.ts"; import { createInternalRoomPlanRoutes } from "./routes/room-plan.ts";
 import { createRoomSessions } from "./host/room-sessions.ts"; import { createRoomSetupEngines, createRoomSpeakers, type RoomSpeaker } from "./host/room-speaker.ts"; import { createSubagentMessages } from "./host/subagent-messages.ts";
@@ -6882,10 +6883,33 @@ const compactConversation = createConversationCompaction({
   engineCompact: (target, signal, check) => warmSummaries.compactNow(target, signal, check),
   resumesSession: (input, session) => nextTurnResumes(input, session),
   currentSelection: (botId, threadId) => store.projectBotForTask(botId, threadId)?.modelSelection,
-  generateText: (botId, instance) => sideJobs.text("compaction", botId, { instance: instance as NonNullable<ReturnType<typeof registry.get>> })?.generateText,
+  generateText: (botId, instance) => sideJobs.text("compaction", botId, { instance: instance as NonNullable<ReturnType<typeof registry.get>>, summaryModel: contextSettings(cfg.context).summaryModel })?.generateText,
   claimIsCurrent: (botId, generation, threadId) => directTurnClaimIsCurrent(botId, generation, threadId),
   controllers: compactionControllers, cancelled: (reason) => new DirectTurnSetupCancelled(reason), idleFraction: HARNESS_IDLE_FRACTION, summarizing: (threadId, active) => bus.publish({ ...waitEventBase(threadId), type: "context.summarizing", active }),
+  sessionMemory: {
+    pendingNewContext: (botId, threadId) => pendingNewContext(botId, threadId, DATA_DIR),
+    read: (botId, threadId) => readSessionMemory(botId, threadId, DATA_DIR),
+    noteNewContext: (botId, threadId, request, record) => noteNewContext(botId, threadId, request, record, DATA_DIR),
+    thrashCooling: (threadId) => thrashCooling(threadId, DATA_DIR),
+    noteThrash: (threadId) => noteThrash(threadId, contextSettings(cfg.context).thrash.cooldownMinutes, DATA_DIR),
+  },
 });
+
+setContextManagementHost({
+  settings: () => contextSettings(cfg.context),
+  botIdOfThread: (threadId) => store.botByThread(threadId)?.id,
+  readSessionNote: (botId, threadId) => readSessionMemory(botId, threadId, DATA_DIR),
+});
+const contextManagementStatusFor = (bot: BotRecord, threadId: string) => {
+  const task = store.taskByThread(bot.id, threadId);
+  const selection = store.projectBotForTask(bot.id, threadId)?.modelSelection ?? bot.modelSelection;
+  const instance = registry.get(selection.instanceId);
+  return managementStatus({
+    botId: bot.id, threadId, model: selection.model, catalog: instance?.models, task, messages: store.messagesFor(threadId),
+    reading: instance && task ? lastContextReading(instance, selection.model, task) : undefined,
+    settings: contextSettings(cfg.context), compactAt: cfg.context?.compactAt, dataDir: DATA_DIR,
+  });
+};
 
 const handoffs = createSessionHandoffs(store);
 const roomSessions = createRoomSessions({ settings: () => cfg.context, messagesFor: (threadId) => store.messagesFor(threadId) });
@@ -11442,6 +11466,7 @@ function configStatus() {
     language: appLanguage() ?? "", computerName: cfg.computerName ?? "", everyBotRules: cfg.everyBotRules ?? "",
     rooms: { turnTimeoutMinutes: roomTurnTimeoutMinutes(cfg) },
     mcp: { callTimeoutMinutes: mcpCallTimeoutMinutes(cfg) },
+    context: { manage: contextSettings(cfg.context), compactAt: cfg.context?.compactAt ?? null },
     automaticRecovery: cfg.automaticRecovery ?? { enabled: false }, threadTitles: { model: cfg.threadTitles?.model ?? null, followUp: cfg.threadTitles?.followUp ?? false, instances: registry.instances().filter((engine) => engine.enabled && engine.generateText && !policyModelRefusal(engine)).map((engine) => engine.instanceId) },
     cacheKeepWarm: cacheKeepWarmSettings(cfg), teammateSkills: liveTeammateSkillsMode(),
     newBots: cfg.newBots?.effort ? { effort: cfg.newBots.effort } : {}, reliedOnEngines: reliedOnEngines(cfg),
@@ -11783,6 +11808,7 @@ ROUTES.push(createSharedComputerRoutes({ enabled: (auth) => lendingEnabled() || 
   cloudHomeLender: CLOUD_HOME ? CLOUD_HOME_LENDER : null, principal: sessionLendingPrincipal, personKey: (session) => lendingPersonKey(session, ownHome.ownServer()), power: () => cloudPower, links: CLOUD_HOME ? deviceLinks : null, upgrades, asks: computerAsks?.asks ?? null, answerer: cardAnswererFor }));
 // `routines` is assigned at boot, so it is read per request.
 ROUTES.push(createBotMessageRoutes({
+  contextManagement: contextManagementStatusFor,
   store, registry, handoffs, liveTurn: (threadId) => liveTurns.running(threadId), phoneSecretSubmissions, directTurnDispatchClaims, groupSpeakers,
   routines: () => routines, reviewSkillsNow: (botId, threadId, focus, later) => skillReviewEnabled(cfg) ? skillReview.reviewNow(botId, threadId, focus, later) : null, reviewSkillsLine: (botId, threadId, state) => { store.appendMessage(threadId, { role: "bot", kind: "text", text: serverLine(threadLanguage(threadId), state === "started" ? "server.skillReview.started" : state === "nothing" ? "server.skillReview.nothing" : state === "queued" ? "server.skillReview.queued" : "server.skillReview.failed"), from: { botId, name: store.bot(botId)?.name ?? "" } } as Parameters<typeof store.appendMessage>[1]); },
   fromPhone: phones.fromPhone, notePhoneSend: phones.noteSend, directSendPending: (botId, threadId, sendId) => sendSequencer.pending(directSendKey(botId, threadId, sendId)),

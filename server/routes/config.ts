@@ -248,6 +248,18 @@ export function createConfigRoutes(deps: ConfigRouteDeps): RouteHandler {
         if (model?.orgBlocked || model?.needsCliUpdate) return json(res, 400, { error: "This model is unavailable for thread titles." });
         patch.threadTitles.model = checked.selection;
       }
+      if (patch.context?.manage?.summaryModel) {
+        const checked = checkedModelSelection(patch.context.manage.summaryModel, undefined, true);
+        if (!checked.ok) return json(res, checked.status, refusalBody(checked));
+        const target = registry.get(checked.selection.instanceId);
+        if (!target?.enabled) return json(res, 400, { error: "Enable the engine before selecting it for context summaries." });
+        const refusal = policyModelRefusal(target);
+        if (refusal) return json(res, 403, { error: refusal, code: "managed_policy" });
+        if (!target.generateText) return json(res, 400, { error: "This engine cannot write context summaries." });
+        const model = target.models.options.find((option) => option.id === checked.selection.model);
+        if (model?.orgBlocked || model?.needsCliUpdate) return json(res, 400, { error: "This model is unavailable for context summaries." });
+        patch.context!.manage!.summaryModel = checked.selection;
+      }
       // Set when the profile in this patch is the caller's own: held until the rest of the patch has passed, so a
       // refused patch saves no part of the profile it asked for. Telling whose profile it is does write one field of
       // its own, the address of the caller's verified claim (host/cloud-team-host.ts selfHostedPerson), which the

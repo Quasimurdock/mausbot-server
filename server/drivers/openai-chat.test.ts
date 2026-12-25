@@ -1445,11 +1445,11 @@ describe("createOpenAIChatRuntime output-limit continuation", () => {
     expect(events.at(-1)).toMatchObject({ type: "turn.completed", ok: false });
   });
 
-  it("still fails a length finish with no text", async () => {
+  it("continues a length finish with no text, and stops once the continuation budget is spent", async () => {
     let requests = 0;
     const events = await runTurn(() => (requests++, sse(text("", "length"))));
-    expect(requests).toBe(1);
-    expect(events.find((event) => event.type === "runtime.error")).toMatchObject({ message: "provider returned an empty response" });
+    expect(requests).toBe(9);
+    expect(events.find((event) => event.type === "runtime.error")).toMatchObject({ message: expect.stringContaining("still cut at the output limit") });
     expect(events.at(-1)).toMatchObject({ type: "turn.completed", ok: false });
   });
 

@@ -446,6 +446,53 @@ selected are the same with the setting on or off. Engines that replay natively
 still named without a target when its preview is arguments that hold none of
 those at the top level. A URL inside a command is left as the command ran.
 
+## Layered context management (context.manage)
+
+`config.json` → `context.manage` (all keys optional, unknown keys rejected)
+turns on the 2.0 layers; leaving it out keeps the defaults below, and
+`enabled: false` restores stock behaviour for turns, compaction and the
+composer panel.
+
+- **Settings** — zod schema in `server/config.ts`, defaults and clamping in
+  `server/context-management/settings.ts`: `l2 { startFraction: 0.4,
+  keepToolResults: 6, minBytes: 400 }`, `retry { shrinkOnLength: true }`,
+  `remind { reminderTokens: 6144, fallbackTokens: 16384 }`,
+  `pin { startFraction: 0.4, maxChars: 400 }`, `thrash { cooldownMinutes: 10 }`.
+- **Before a turn** — `server/context-management/prepare.ts`, wired in the
+  chat-completions driver: budget reminders (hard at ≤ 6,144 tokens left, soft
+  at ≤ 16,384), the steer line between the steer and hard thresholds, a pin of
+  `Goal: … | Next step: …` from the session note once the request reaches
+  `pin.startFraction`, then the tool-result fold (`fold.ts`). Past 40% of the
+  window older `role:"tool"` results become
+  `[tool result elided · tool=<name> · <bytes>B · ref item=<call id>]`, keeping
+  the newest six (three past 65%, one past 80%) and everything after the newest
+  user message; results no larger than `minBytes` stay.
+- **Length cuts** — an empty reply cut at the output limit continues the turn;
+  when the continuation budget runs out the request is shrunk once
+  (`reasoning_content` dropped, old tool results elided) and retried.
+- **New windows** — the model asks through the external `context-mcp`
+  `new_context` tool, which writes `<thread>.new-context.json`. The next
+  compaction seeds its summary from the session note
+  (`workspaces/<bot>/memory/sessions/<thread>.md`), records
+  `by: "new_context"`, appends to `<thread>.windows.json`
+  (`{ version: 1, windows: [...] }`), bumps the note's `window:` line and
+  removes the marker. A fold that does not shrink the context parks automatic
+  compaction for `thrash.cooldownMinutes` in `DATA_DIR/context-thrash.json`.
+- **Recall** — `memory/sessions/` is excluded from memory recall.
+- **Panel** — `POST /api/bots/:id/context` returns `management`
+  (`ContextManagementStatus` in `shared/context-management.ts`): thresholds,
+  next line, fold stats, `windowState`, session-note brief with `full`,
+  pending new-window request and cooldown. `ComposerContextMenu` renders the
+  window badge, the three-tick scale, the next-line/fold/memory/new-context/
+  cooldown rows and a neutral→warning→danger trigger tone at the bottom right of
+  the composer, without a new entry point.
+
+Tests: `server/context-management/*.test.ts` (thresholds, fold, prepare, session
+memory, status, settings), `server/host/conversation-compaction.test.ts`
+(new-window and cooldown cases), `server/drivers/openai-chat-shrink.test.ts`,
+`server/recall.test.ts`, `src/components/ComposerContextMenu.test.ts`, and the
+existing `server/context-compaction.e2e.test.ts` for the full compaction path.
+
 ## Bounds and limitations
 
 `context` settings in config.json are optional. `autoCompact: false` disables
@@ -464,16 +511,18 @@ Native `auto`/`off` settings supply no known numeric bound; other engines keep
 their own model-window threshold. The native CLI setting itself is unchanged.
 
 The selected account's tool-free helper can produce a historical summary, with
-a 20-second timeout and source-labelled fallback when unavailable. Summaries
-are capped at 6,000 bytes and retain recent source corrections. The helper may
-incur provider usage; its one-shot cost is not separately reported by the current
-provider interface. Summaries are not verified facts and can omit details.
+a 60-second timeout and source-labelled fallback when unavailable. Summaries
+are capped at 6,000 bytes and retain recent source corrections. A summary model
+chosen in `context.manage.summaryModel` writes the summary through the same path;
+it and helper calls are booked as single usage rows (`trigger: helper,
+job: compaction` for an explicit summary model) so they can be audited in the
+usage view. Summaries are not verified facts and can omit details.
 
 An engine with no tool-free helper for the summary (Pi and Muse Code, which have
 none at all, and Codex and the ACP engines, whose one-shot starts a whole agent
 process and is kept for background work) keeps the source-labelled fallback
 unless a helper model is set ([the memory guide](../memory.md), "The helper
-model"). That instance then writes the summary under the same 20-second timeout
+model"). That instance then writes the summary under the same 60-second timeout
 and fallback, and its call is one usage row with the trigger `helper`. A bot
 switched to never use the helper (`helperModel: false`) keeps the fallback.
 `server/helper-model.e2e.test.ts` boots its own server in a throwaway home with

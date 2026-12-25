@@ -1748,6 +1748,8 @@
   "usage.history.export": "CSV exportieren",
   "usage.history.owner": "Dieser Computer",
   "usage.history.botToBot": "Bot zu Bot",
+  "usage.history.contextSummary": "Context summary",
+  "usage.history.helperModel": "Helper model",
   "usage.history.routine": "Routine: {name}",
   "usage.page.subtitle": "Wohin Zeit und Geld gingen: jede Ausführung, die Bots, die sie hinzugezogen hat, und jeder Schritt, den sie gemacht haben.",
   "usage.page.today": "Heute",
@@ -5779,5 +5781,6 @@
   "server.roomMeetings.refusal.held": "{bot} ist pausiert.",
   "voice.microphone.lost": "Das gewählte Mikrofon wurde getrennt, daher hört dich der Anruf nicht. Schließe es wieder an oder wähle in den Einstellungen ein anderes Mikrofon und starte den Anruf dann neu.",
   "botAccess.phone.cap.alarms": "Wecker",
-  "botAccess.phone.cap.shortcuts": "Kurzbefehle"
+  "botAccess.phone.cap.shortcuts": "Kurzbefehle",
+  "settings.ai.context": "Context management"
 }

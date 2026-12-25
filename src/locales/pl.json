@@ -3490,6 +3490,8 @@
   "usage.history.export": "Eksportuj CSV",
   "usage.history.owner": "Ten komputer",
   "usage.history.botToBot": "Bot do bota",
+  "usage.history.contextSummary": "Context summary",
+  "usage.history.helperModel": "Helper model",
   "usage.history.routine": "Rutyna: {name}",
   "usage.budget.title": "Miesięczny limit wydatków",
   "usage.budget.subtitle": "Gdy miesięczny koszt osiągnie limit, żaden bot w tej instalacji nie rozpocznie tury, dopóki administrator go nie podniesie. Administratorzy otrzymują powiadomienie raz w miesiącu po osiągnięciu poziomu ostrzegawczego i raz po osiągnięciu limitu.",
@@ -8393,5 +8395,6 @@
   "hindsightOffer.body": "Hindsight, nasz partner, zapamiętuje to, co ważne z każdego czatu, więc Twoje boty zaczynają tam, gdzie skończyłeś.",
   "hindsightOffer.setUp": "Skonfiguruj",
   "routines.event.botsOwnRuns": "Każdy z tych botów ({count}) uruchamia ją osobno.",
-  "voice.microphone.lost": "Wybrany mikrofon został odłączony, więc rozmowa cię nie słyszy. Podłącz go ponownie albo wybierz inny mikrofon w Ustawieniach i rozpocznij rozmowę od nowa."
+  "voice.microphone.lost": "Wybrany mikrofon został odłączony, więc rozmowa cię nie słyszy. Podłącz go ponownie albo wybierz inny mikrofon w Ustawieniach i rozpocznij rozmowę od nowa.",
+  "settings.ai.context": "Context management"
 }

@@ -60,6 +60,7 @@ export const SETTINGS_PLACES = [
   {"id":"continue-after-limit","path":"Settings → AI → When a usage limit is reached → Continue by itself when the limit resets","words":["usage limit","limit reset","continue","resume","quota"],"advanced":true},
   {"id":"routing","path":"Settings → AI → Routing and extraction","words":["decision and extraction","decision","extraction","routing","who answers","jev","typesafe","cloudflare","workers ai"],"advanced":true},
   {"id":"meeting-decisions","path":"Settings → AI → Routing and extraction → Who answers in meetings","words":["meeting","voice meeting","jev"],"advanced":true,"only":"the desktop app"},
+  {"id":"context-management","path":"Settings → AI → Context management","words":["compaction","summary model","context management","context","compact","compact context","summary","summaries","session notes","context window","token window"],"advanced":true},
   {"id":"images","path":"Settings → AI → Images","words":["image generation","images","generate","picture"],"advanced":true},
   {"id":"videos","path":"Settings → AI → Video generation","words":["video generation","videos","video","clip","clips"],"advanced":true},
   {"id":"about-you","path":"Settings → You and your bots → About you","words":["name","my name","photo","avatar","picture","profile","profile picture","about me","rules","rules for every bot"],"advanced":true},

@@ -3,10 +3,11 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { contextReading, contextRows, roomContextReadings } from "@/lib/context-usage";
+import { contextReading, contextRows, readingFromManagement, roomContextReadings, thresholdScales, toneForThresholds } from "@/lib/context-usage";
 import { ADVANCED_MODE_KEY } from "@/lib/interface-mode";
 import { BotEditorStore, type Bot, type Group, type Message, type TaskUsage, type useStore } from "@/state/store";
 import type { ContextBreakdown } from "../../shared/context-breakdown";
+import type { ContextManagementStatus } from "../../shared/context-management";
 import { ComposerContextMenu } from "./ComposerContextMenu";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -24,6 +25,7 @@ let host: HTMLDivElement;
 let root: Root;
 let fetched: ReturnType<typeof vi.fn>;
 let breakdown: ContextBreakdown | null;
+let management: ContextManagementStatus | null;
 
 const render = (props: Parameters<typeof ComposerContextMenu>[0]) => act(async () => {
   root.render(createElement(BotEditorStore, { value: store, children: createElement(ComposerContextMenu, props) }));
@@ -53,9 +55,21 @@ const counted: ContextBreakdown = {
   autoCompact: true, autoCompactAt: 176_000,
 };
 
+const managed = (more: Partial<ContextManagementStatus> = {}): ContextManagementStatus => ({
+  tokens: 136_000, window: 200_000, windowKnown: true, percent: 68, estimated: false,
+  thresholds: { floor: 35_000, quiet: 100_000, steer: 130_000, hard: 150_000, reactive: 183_616, overflow: 183_616 },
+  next: { line: "hard", tokensAway: 14_000, action: "pre-turn-compact" },
+  belowFloor: false,
+  fold: { folded: 14, bytesSaved: 152_800, tokensSaved: 38_200 },
+  windowState: { number: 2, count: 1 },
+  sessionMemory: { updatedAt: Date.now() - 120_000, stale: false, goal: "Ship pagination", nextStep: "Add the test", full: "# Goal\nShip pagination" },
+  newContext: null, thrash: null, compaction: null, providerCompacts: false,
+  ...more,
+});
 beforeEach(() => {
   breakdown = null;
-  fetched = vi.fn(async (url: unknown) => new Response(String(url).endsWith("/context") ? JSON.stringify({ threadId: "t1", breakdown }) : "{}", { status: 200, headers: { "content-type": "application/json" } }));
+  management = null;
+  fetched = vi.fn(async (url: unknown) => new Response(String(url).endsWith("/context") ? JSON.stringify({ threadId: "t1", breakdown, management }) : "{}", { status: 200, headers: { "content-type": "application/json" } }));
   vi.stubGlobal("fetch", fetched);
   localStorage.setItem(ADVANCED_MODE_KEY, "0");
   host = document.createElement("div");
@@ -83,7 +97,7 @@ describe("the composer's context button", () => {
     expect(panel()!.querySelector("[data-context-meter]")!.getAttribute("data-context-meter")).toBe("68");
     expect([...panel()!.querySelectorAll("button")].map((button) => [withoutHints(button).trim(), button.disabled]))
       .toEqual([["Compact context", false], ["Start fresh", false]]);
-    expect(requests()).toEqual([]);
+    expect(requests()).toEqual([["/api/bots/b1/context", { threadId: "t1" }]]);
     await act(async () => { window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })); });
     expect(panel()).toBeNull();
   });
@@ -151,16 +165,17 @@ describe("the composer's context button", () => {
     expect(document.activeElement).toBe(trigger());
   });
 
-  it("keeps token counts out of Simple mode: a reading without a window shows as none, a room bot by name alone", async () => {
+  it("shows tokens alone in Simple mode when the window is unknown, and a room bot by name alone", async () => {
     await render({ bot: chat({ tokens: 170_000 }) });
     expect(trigger().getAttribute("aria-label")).toBe("Context");
     await press(trigger());
-    expect(words()).toBe("ContextNo reading yet. It shows after the bot's next reply.Compact contextStart fresh");
+    expect(words()).toBe("Context170k tokensCompact contextStart fresh");
+    expect(panel()!.querySelector("[data-context-scale]")).toBeNull();
     await press(trigger());
     await render({ group: { id: "g1", memberContext: { s: { tokens: 170_000 } } } as unknown as Group, members: [{ id: "s", name: "Scout" }] as Bot[] });
     await press(trigger());
     expect(words()).toBe("Context of each bot in this roomScoutCompact context");
-    expect(requests()).toEqual([]);
+    expect(requests()).toEqual([["/api/bots/b1/context", { threadId: "t1" }]]);
   });
 
   it("in Advanced mode adds the tokens and asks the engine what fills the context when the panel opens", async () => {
@@ -362,6 +377,189 @@ describe("the composer's context button", () => {
   });
 });
 
+
+describe("the panel the server reading fills", () => {
+  it("shows the window, the marks on the meter, the fold row and a one-line memory card", async () => {
+    management = managed();
+    await render({ bot: chat({ tokens: 136_000, window: 200_000 }) });
+    await press(trigger());
+    expect(panel()!.querySelector("[data-context-window]")!.textContent).toBe("Window 2");
+    const scale = panel()!.querySelector("[data-context-scale]")!;
+    expect(scale.getAttribute("aria-hidden")).toBeNull();
+    const ticks = [...scale.querySelectorAll<HTMLElement>("[data-context-tick]")];
+    expect(ticks.map((tick) => [tick.dataset.contextTick, tick.style.left])).toEqual([["quiet", "50%"], ["steer", "65%"], ["hard", "75%"]]);
+    expect(ticks.map((tick) => tick.getAttribute("aria-label"))).toEqual([
+      "50% · auto-compact when idle", "65% · the model is told to save notes", "75% · compact before the next turn",
+    ]);
+    expect(panel()!.querySelector("[data-context-next]")).toBeNull();
+    expect(panel()!.querySelector("[data-context-tick-hint]")).toBeNull();
+    expect(panel()!.querySelector("[data-context-fold]")!.textContent).toBe("14 tool results folded · ~38.2k saved");
+    const memory = panel()!.querySelector("[data-context-memory]")!;
+    expect(memory.tagName).toBe("BUTTON");
+    expect(memory.textContent).toContain("Ship pagination");
+    expect(memory.textContent).toContain("Add the test");
+    expect(memory.textContent).toContain("2 minutes ago");
+    expect(panel()!.querySelector("[data-context-memory-open]")!.textContent).not.toContain("may be out of date");
+    expect(memory.querySelector("pre")).toBeNull();
+    expect(memory.textContent).not.toContain("# Goal");
+  });
+
+  it("explains a marked line while focus or the pointer is on it, and forgets it after", async () => {
+    management = managed();
+    await render({ bot: chat({ tokens: 136_000, window: 200_000 }) });
+    await press(trigger());
+    const hard = panel()!.querySelector<HTMLElement>('[data-context-tick="hard"]')!;
+    const steer = panel()!.querySelector<HTMLElement>('[data-context-tick="steer"]')!;
+    await act(async () => { hard.focus(); });
+    expect(panel()!.querySelector("[data-context-tick-hint]")!.textContent).toBe("75% · compact before the next turn");
+    await act(async () => { hard.blur(); });
+    expect(panel()!.querySelector("[data-context-tick-hint]")).toBeNull();
+    await act(async () => { steer.focus(); });
+    expect(panel()!.querySelector("[data-context-tick-hint]")!.textContent).toBe("65% · the model is told to save notes");
+    await act(async () => { steer.blur(); });
+    expect(panel()!.querySelector("[data-context-tick-hint]")).toBeNull();
+  });
+
+  it("opens the whole session note in a dialog of its own, and comes back to the button on Escape", async () => {
+    management = managed({
+      sessionMemory: {
+        updatedAt: Date.now() - 120_000, stale: false, goal: "Ship pagination", nextStep: "Add the test", model: "qwen3.8-flash",
+        full: "---\nthread: t1\nwindow: 1\nmodel: qwen3.8-flash\nupdated: 2026-12-24T05:00:00.000Z\n---\n\n# Goal\nShip pagination\n\n# Next step\nAdd the test\n",
+      },
+    });
+    await render({ bot: chat({ tokens: 136_000, window: 200_000 }) });
+    await press(trigger());
+    await press(panel()!.querySelector<HTMLButtonElement>("[data-context-memory]")!);
+    expect(panel()).toBeNull();
+    const dialog = document.body.querySelector<HTMLElement>("[data-context-note-dialog]");
+    expect(dialog).not.toBeNull();
+    expect(dialog!.getAttribute("role")).toBe("dialog");
+    expect(dialog!.getAttribute("aria-modal")).toBe("true");
+    expect(document.activeElement).toBe(dialog);
+    const text = dialog!.textContent ?? "";
+    expect(text).toContain("Session notes");
+    expect(text).toContain("Window 2");
+    expect(text).toContain("Written by qwen3.8-flash");
+    expect(text).toContain("Ship pagination");
+    expect(text).toContain("Add the test");
+    expect(text).not.toContain("thread: t1");
+    expect(dialog!.querySelector("[data-context-note-meta]")!.textContent).not.toContain("may be out of date");
+    expect(dialog!.querySelector("h1, h2, h3, p, li, strong")).not.toBeNull();
+    await act(async () => { window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })); });
+    expect(document.body.querySelector("[data-context-note-dialog]")).toBeNull();
+    expect(document.activeElement).toBe(trigger());
+  });
+
+  it("closes the note dialog from its button and its backdrop, and marks a stale note", async () => {
+    management = managed({ sessionMemory: { updatedAt: Date.now() - 3_600_000, stale: true, goal: "Ship pagination", nextStep: "Add the test", model: "GLM-5.3-SE", full: "# Goal\nShip pagination\n" } });
+    await render({ bot: chat({ tokens: 136_000, window: 200_000 }) });
+    await press(trigger());
+    await press(panel()!.querySelector<HTMLButtonElement>("[data-context-memory]")!);
+    const dialog = () => document.body.querySelector<HTMLElement>("[data-context-note-dialog]");
+    expect(dialog()!.querySelector("[data-context-note-meta]")!.textContent).toContain("may be out of date");
+    await press(dialog()!.querySelector<HTMLButtonElement>("button[aria-label='Close']")!);
+    expect(dialog()).toBeNull();
+    await press(trigger());
+    await press(panel()!.querySelector<HTMLButtonElement>("[data-context-memory]")!);
+    const backdrop = document.body.querySelector<HTMLElement>("[data-context-note-backdrop]")!;
+    await act(async () => { backdrop.dispatchEvent(new MouseEvent("mousedown", { bubbles: true })); });
+    expect(dialog()).toBeNull();
+  });
+
+  it("leaves out the fold and memory rows when the server has neither, and draws no next-line text", async () => {
+    management = managed({ fold: null, sessionMemory: null, next: null });
+    await render({ bot: chat({ tokens: 136_000, window: 200_000 }) });
+    await press(trigger());
+    expect(panel()!.querySelector("[data-context-fold]")).toBeNull();
+    expect(panel()!.querySelector("[data-context-memory]")).toBeNull();
+    expect(panel()!.querySelector("[data-context-next]")).toBeNull();
+    expect(panel()!.querySelector("[data-context-tick-hint]")).toBeNull();
+    expect(panel()!.querySelectorAll("[data-context-tick]")).toHaveLength(3);
+  });
+
+  it("marks an estimated reading, a stale memory card, a pending new window and a compaction pause", async () => {
+    management = managed({
+      estimated: true, newContext: { requested: true, reason: "context nearly full" },
+      thrash: { cooling: true, until: Date.now() + 600_000 },
+      sessionMemory: { updatedAt: Date.now() - 3_600_000, stale: true, goal: "Ship pagination", nextStep: "Add the test", full: "# Goal" },
+    });
+    await render({ bot: chat({ tokens: 136_000, window: 200_000 }) });
+    await press(trigger());
+    expect(words()).toContain("≈68% used");
+    expect(panel()!.querySelector("[data-context-memory]")!.textContent).toContain("may be out of date");
+    expect(panel()!.querySelector("[data-context-new-context]")!.textContent).toContain("New window requested · before the next turn");
+    expect(panel()!.querySelector("[data-context-new-context]")!.textContent).toContain("context nearly full");
+    expect(panel()!.querySelector("[data-context-thrash]")!.textContent).toContain("Compaction paused until");
+    expect(panel()!.querySelector<HTMLButtonElement>("[data-context-compact]")!.title).toContain("Compaction paused until");
+  });
+
+  it("shows tokens alone when the window is unknown, and drops the stale reading while a summary waits for the next turn", async () => {
+    advancedMode();
+    management = managed({ windowKnown: false, percent: null });
+    await render({ bot: chat({ tokens: 136_000, window: 200_000 }) });
+    await press(trigger());
+    expect(words()).toContain("136k tokens");
+    expect(words()).not.toContain("% used");
+    expect(panel()!.querySelector("[data-context-scale]")).toBeNull();
+    await press(trigger());
+    management = managed();
+    await render({ bot: chat({ tokens: 136_000, window: 200_000 }, { messages: [line("m1", "user"), line("m2", "bot"), line("m3", "bot", "compaction")] }) });
+    await press(trigger());
+    expect(panel()!.querySelector("[data-context-meter]")).toBeNull();
+    expect(panel()!.querySelector("[data-context-scale]")).toBeNull();
+    expect(words()).toContain("No reading yet");
+  });
+
+  it("marks an estimated reading when the window is unknown and only tokens fit", async () => {
+    management = managed({ windowKnown: false, percent: null, estimated: true, fold: null, sessionMemory: null });
+    await render({ bot: chat({ tokens: 136_000, window: 200_000 }) });
+    await press(trigger());
+    expect(words()).toContain("≈136k tokens");
+    expect(words()).not.toContain("% used");
+    expect(panel()!.querySelector("[data-context-scale]")).toBeNull();
+  });
+
+  it("colours the control by the ladder lines rather than a fixed share", async () => {
+    // 60% of the window is past a fixed half-way rule but still below the steer line.
+    await render({ bot: chat({ tokens: 120_000, window: 200_000 }) });
+    expect(trigger().className).not.toContain("text-warning");
+    await render({ bot: chat({ tokens: 136_000, window: 200_000 }) });
+    expect(trigger().className).toContain("text-warning");
+    await render({ bot: chat({ tokens: 160_000, window: 200_000 }) });
+    expect(trigger().className).toContain("text-danger");
+  });
+
+  it("falls back to the old panel when the server sends no management, and keeps one reading per open", async () => {
+    await render({ bot: chat({ tokens: 136_000, window: 200_000 }) });
+    expect(requests()).toEqual([]);
+    await press(trigger());
+    expect(requests()).toEqual([["/api/bots/b1/context", { threadId: "t1" }]]);
+    expect(panel()!.querySelector("[data-context-scale]")).toBeNull();
+    expect(panel()!.querySelector("[data-context-window]")).toBeNull();
+    expect(words()).toBe("Context68% usedCompact contextStart fresh");
+  });
+
+  it("gives each room member a meter and the same scale, with Compact still at hand", async () => {
+    const members = [{ id: "s", name: "Scout" }, { id: "q", name: "Quill" }] as Bot[];
+    const group = { id: "g1", memberContext: { s: { tokens: 170_000, window: 200_000 }, q: { tokens: 60_000, window: 200_000 } } } as unknown as Group;
+    await render({ group, members });
+    await press(trigger());
+    const rows = [...panel()!.querySelectorAll("[data-context-member]")];
+    expect(rows).toHaveLength(2);
+    for (const row of rows) {
+      expect(row.querySelector("[data-context-meter]")).not.toBeNull();
+      expect(row.querySelectorAll("[data-context-scale] [data-context-tick]")).toHaveLength(3);
+      expect(row.querySelector("[data-context-next]")).toBeNull();
+      expect(row.querySelector("[data-context-compact]")).not.toBeNull();
+    }
+    const ticks = [...rows[0]!.querySelectorAll<HTMLElement>("[data-context-tick]")];
+    expect(ticks.map((tick) => tick.getAttribute("aria-label"))).toEqual([
+      "50% · auto-compact when idle", "65% · the model is told to save notes", "75% · compact before the next turn",
+    ]);
+    await press(rows[0]!.querySelector<HTMLButtonElement>("[data-context-compact]")!);
+    expect(posted()).toEqual([["/api/groups/g1/members/s/compact", {}]]);
+  });
+});
 describe("context readings", () => {
   it("turns tokens and a window into a share with a tone", () => {
     expect(contextReading(0, 200_000)).toBeNull();
@@ -372,6 +570,20 @@ describe("context readings", () => {
     expect(roomContextReadings({ memberContext: { a: { tokens: 0, window: 200_000 } } }, [{ id: "a" } as Bot])).toEqual([]);
   });
 
+
+  it("places the threshold ticks on the bar and reads the server status as the meter reading", () => {
+    const thresholds = { quiet: 100_000, steer: 130_000, hard: 150_000 };
+    expect(thresholdScales(200_000, thresholds)).toEqual([{ line: "quiet", percent: 50 }, { line: "steer", percent: 65 }, { line: "hard", percent: 75 }]);
+    expect(thresholdScales(200_000, { quiet: 400_000, steer: 500_000, hard: 600_000 }).map((tick) => tick.percent)).toEqual([100, 100, 100]);
+    expect(thresholdScales(0, thresholds)).toEqual([]);
+    expect(toneForThresholds(100_000, thresholds)).toBe("quiet");
+    expect(toneForThresholds(130_000, thresholds)).toBe("warning");
+    expect(toneForThresholds(150_000, thresholds)).toBe("danger");
+    expect(contextReading(136_000, 200_000)?.estimated).toBeUndefined();
+    expect(readingFromManagement(managed({ estimated: true }))).toEqual({ tokens: 136_000, window: 200_000, percent: 68, tone: "warning", estimated: true });
+    expect(readingFromManagement(managed({ windowKnown: false, percent: null }))).toEqual({ tokens: 136_000, window: undefined, percent: undefined, tone: "warning" });
+    expect(readingFromManagement(null)).toBeNull();
+  });
   it("needs a window and something counted as used; the rest of the messages is what tools did not take", () => {
     expect(contextRows(null)).toBeNull();
     expect(contextRows({ tokens: 0, window: 1_000, categories: [{ id: "free_space", kind: "free", tokens: 1_000 }] })).toBeNull();

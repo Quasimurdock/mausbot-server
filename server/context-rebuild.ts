@@ -151,7 +151,9 @@ export interface CompactionRecord {
   foldedThroughId: string;
   summary: string;
   tokensBefore: number;
-  by: "person" | "harness";
+  by: "person" | "harness" | "new_context";
+  /** Where a new-window summary came from when y is "new_context". */
+  seed?: "session-memory" | "draft";
 }
 
 export const DEFAULT_REBUILD_BYTES = 24_000;

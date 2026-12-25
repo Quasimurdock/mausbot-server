@@ -1799,6 +1799,8 @@
   "usage.history.export": "Експорт CSV",
   "usage.history.owner": "Цей комп'ютер",
   "usage.history.botToBot": "Бот-бот",
+  "usage.history.contextSummary": "Context summary",
+  "usage.history.helperModel": "Helper model",
   "usage.history.routine": "Рутина: {name}",
   "usage.budget.title": "Місячний ліміт витрат",
   "usage.budget.none": "Ліміт не задано. Боти витрачають вільно.",
@@ -5398,5 +5400,6 @@
   "hindsightOffer.setUp": "Налаштувати",
   "hostedMcp.partner": "Партнер",
   "routines.event.botsOwnRuns": "Кожен із цих ботів ({count}) виконує її окремо.",
-  "voice.microphone.lost": "Вибраний мікрофон від'єднався, тому дзвінок вас не чує. Під'єднайте його знову або виберіть інший мікрофон у налаштуваннях і почніть дзвінок заново."
+  "voice.microphone.lost": "Вибраний мікрофон від'єднався, тому дзвінок вас не чує. Під'єднайте його знову або виберіть інший мікрофон у налаштуваннях і почніть дзвінок заново.",
+  "settings.ai.context": "Context management"
 }

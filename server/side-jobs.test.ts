@@ -523,6 +523,45 @@ describe("what a helper call is booked as", () => {
   });
 });
 
+describe("a chosen compaction summary model", () => {
+  it("writes summaries on the chosen engine and books the call as a helper compaction row", async () => {
+    const { jobs, state, claude, openrouter } = setup({ helper: null });
+    const summaryModel = { instanceId: "openrouter", model: "qwen/qwen3.8-flash" };
+    const text = jobs.text("compaction", "claude", { summaryModel });
+    expect(text?.via).toBe("engine");
+    await expect(text!.generateText("summarise", { maxOutputTokens: 512 })).resolves.toBe("openrouter wrote this");
+    expect(claude.calls).toEqual([]);
+    expect(openrouter.calls[0]).toMatchObject({ prompt: "summarise", options: { model: "qwen/qwen3.8-flash", maxOutputTokens: 512 } });
+    expect(state.booked).toHaveLength(1);
+    expect(state.booked[0]!.row).toMatchObject({ botId: "claude", instanceId: "openrouter", driverKind: "openai-compat", model: "qwen/qwen3.8-flash", trigger: { kind: "helper", botId: "claude", job: "compaction" } });
+    expect(state.booked[0]!.row.threadId).toMatch(/^compaction-/);
+  });
+
+  it("keeps the bot's own model when the chosen engine is refused, switched off, unassigned or the model is blocked", async () => {
+    const summaryModel = { instanceId: "openrouter", model: "qwen/qwen3.8-flash" };
+    const { jobs, state, claude, openrouter } = setup({ helper: null });
+    state.refused.add("openrouter");
+    state.instances.get("openrouter")!.models.options = [{ id: "qwen/qwen3.8-flash", label: "Qwen", orgBlocked: true }];
+    await jobs.text("compaction", "claude", { summaryModel })!.generateText("refused");
+    expect(openrouter.calls).toEqual([]);
+
+    state.refused.clear();
+    state.instances.get("openrouter")!.models.options = [];
+    state.instances.set("openrouter", { ...state.instances.get("openrouter")!, enabled: false });
+    await jobs.text("compaction", "claude", { summaryModel })!.generateText("off");
+    expect(openrouter.calls).toEqual([]);
+
+    state.instances.set("openrouter", { ...state.instances.get("openrouter")!, enabled: true });
+    const blocked = setup({ helper: null, modelAllowed: ({ instanceId }) => instanceId !== "openrouter" });
+    await blocked.jobs.text("compaction", "claude", { summaryModel })!.generateText("unassigned");
+    expect(blocked.openrouter.calls).toEqual([]);
+    expect(blocked.claude.calls.map((call) => call.prompt)).toEqual(["unassigned"]);
+
+    expect(claude.calls.map((call) => call.prompt)).toEqual(["refused", "off"]);
+    expect(state.booked).toEqual([]);
+  });
+});
+
 describe("when the helper is not used", () => {
   it("never takes over from a bot whose own engine is missing or disallowed", () => {
     const { jobs, state } = setup();

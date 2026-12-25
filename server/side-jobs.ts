@@ -104,6 +104,8 @@ interface SideJobContext {
   instance?: SideJobInstance | null;
   modelSelection?: SideJobBot["modelSelection"];
   titleModel?: Pick<ModelSelection, "instanceId" | "model"> | null;
+  /** config.json context.manage.summaryModel: where compaction summaries go when a model is chosen. */
+  summaryModel?: Pick<ModelSelection, "instanceId" | "model"> | null;
   ownOnly?: boolean;
 }
 
@@ -332,6 +334,15 @@ export function createSideJobs(deps: SideJobsDeps): SideJobs {
     const record = deps.bot(botId);
     if (!record) return null;
     const bot = at.threadId ? { ...record, threadId: at.threadId } : record;
+    // A chosen summary model writes compaction summaries on its own bill; unavailable, the bot's own model is kept.
+    if (job === "compaction" && at.summaryModel) {
+      const { instanceId, model } = at.summaryModel;
+      const target = deps.instance(instanceId);
+      const option = target?.models.options.find(({ id }) => id === model);
+      if (target?.enabled && target.generateText && !deps.refusal(target) && deps.modelAllowed?.({ instanceId, model }) !== false && !option?.orgBlocked && !option?.needsCliUpdate) {
+        return { via: "engine", generateText: booked(job, bot, target, target.generateText.bind(target), { kind: "helper", botId: bot.id, job: "compaction" }, () => ({ model })) };
+      }
+    }
     const selection = (job === "thread-title" ? at.modelSelection : undefined) ?? bot.modelSelection;
     const own = at.instance ?? deps.instance(selection.instanceId);
     if (!own || deps.refusal(own)) return null;

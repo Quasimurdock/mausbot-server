@@ -2850,6 +2850,8 @@
   "usage.history.export": "Xuất CSV",
   "usage.history.owner": "Máy tính này",
   "usage.history.botToBot": "Bot với bot",
+  "usage.history.contextSummary": "Context summary",
+  "usage.history.helperModel": "Helper model",
   "usage.history.routine": "Tác vụ định kỳ: {name}",
   "usage.budget.title": "Hạn mức chi tiêu hàng tháng",
   "usage.budget.subtitle": "Khi chi phí trong tháng chạm mức giới hạn, không bot nào trong bản cài đặt này bắt đầu lượt mới cho đến khi quản trị viên nâng hạn mức. Quản trị viên được thông báo mỗi tháng một lần ở mức cảnh báo và một lần khi chạm giới hạn.",
@@ -7381,5 +7383,6 @@
   "hindsightOffer.body": "Hindsight, đối tác của chúng tôi, ghi nhớ điều quan trọng từ mỗi cuộc trò chuyện để bot tiếp tục từ chỗ bạn dừng lại.",
   "hindsightOffer.setUp": "Thiết lập",
   "routines.event.botsOwnRuns": "Mỗi bot trong {count} bot này tự chạy riêng.",
-  "voice.microphone.lost": "Micrô bạn chọn đã bị ngắt kết nối nên cuộc gọi không nghe được bạn. Hãy cắm lại hoặc chọn micrô khác trong Cài đặt, rồi bắt đầu lại cuộc gọi."
+  "voice.microphone.lost": "Micrô bạn chọn đã bị ngắt kết nối nên cuộc gọi không nghe được bạn. Hãy cắm lại hoặc chọn micrô khác trong Cài đặt, rồi bắt đầu lại cuộc gọi.",
+  "settings.ai.context": "Context management"
 }

@@ -29,7 +29,7 @@ const MAX_LENGTH_CONTINUATIONS = 8;
 /** Null when the completion is not a cut reply that can be continued; `exhausted` when the turn's budget is spent. A
  * local model writes tool calls as text, so a cut reply there may be half a call and stays a failure. */
 function cutReplyOutcome(state: { count: number }, completion: { finishReason: string | null; text: string; reasoning: string }, localTools: boolean): "continue" | "exhausted" | null {
-  if (completion.finishReason !== "length" || !(completion.text.trim() || completion.reasoning.trim()) || localTools) return null;
+  if (completion.finishReason !== "length" || localTools) return null;
   return state.count < MAX_LENGTH_CONTINUATIONS ? "continue" : "exhausted";
 }
 
@@ -217,6 +217,7 @@ export class ChatToolCalls {
     }
     if (!calls.length) return calls;
     if (reason !== null && reason !== "tool_calls" && reason !== "function_call" && reason !== "stop") {
+      if (reason === "length") return [];
       throw new ChatProtocolError("provider tool calls were truncated or malformed");
     }
     const ids = new Set<string>();

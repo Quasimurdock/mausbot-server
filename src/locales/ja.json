@@ -4747,6 +4747,8 @@
   "usage.history.export": "CSV を書き出す",
   "usage.history.owner": "このコンピューター",
   "usage.history.botToBot": "ボット同士",
+  "usage.history.contextSummary": "Context summary",
+  "usage.history.helperModel": "Helper model",
   "usage.history.routine": "ルーティン：{name}",
   "usage.history.privateRoutine": "非公開のルーティン",
   "usage.history.privateBot": "非公開のボット",
@@ -13706,5 +13708,6 @@
   "hindsightOffer.title": "ボットに長期メモリを",
   "hindsightOffer.body": "パートナーの Hindsight が各チャットの大切なことを覚えておくので、ボットは前回の続きから始められます。",
   "hindsightOffer.setUp": "設定する",
-  "voice.microphone.lost": "選択したマイクの接続が切れたため、通話にあなたの声が届きません。もう一度接続するか、設定で別のマイクを選んでから、通話を始め直してください。"
+  "voice.microphone.lost": "選択したマイクの接続が切れたため、通話にあなたの声が届きません。もう一度接続するか、設定で別のマイクを選んでから、通話を始め直してください。",
+  "settings.ai.context": "Context management"
 }

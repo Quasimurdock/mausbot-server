@@ -1,4 +1,8 @@
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { noteNewContext, noteThrash, pendingNewContext, readSessionMemory, readWindows, thrashCooling } from "../context-management/session-memory.ts";
 import { compactBudget } from "../context-budget.ts";
 import type { BotRecord, Message } from "../store.ts";
 import { claudeCompactionDisabled, createConversationCompaction, foldBackstop, foldDue, foldThrashing, type ConversationCompactionDeps } from "./conversation-compaction.ts";
@@ -81,7 +85,7 @@ describe("compactConversation", () => {
   const bot = { id: "bot" } as BotRecord;
   const thread = "thread";
   function setup(options: { tokens: number; nativeCompaction?: boolean; engineCompactionOn?: boolean; engineCompact?: boolean | "stale"; compactAt?: number;
-    generateText?: ConversationCompactionDeps["generateText"]; claimIsCurrent?: () => boolean; resumes?: boolean; applied?: string; record?: { by?: string; tokensBefore?: number } }) {
+    generateText?: ConversationCompactionDeps["generateText"]; claimIsCurrent?: () => boolean; resumes?: boolean; applied?: string; record?: { by?: string; tokensBefore?: number }; sessionMemory?: ConversationCompactionDeps["sessionMemory"] }) {
     const messages: Message[] = ["one", "two", "three", "four"].flatMap((word, index) => [
       { id: `u${index}`, role: "user", kind: "text", text: `ask ${word}`, at: index * 2 } as Message,
       { id: `b${index}`, role: "bot", kind: "text", text: `answer ${word}`, at: index * 2 + 1 } as Message,
@@ -115,6 +119,7 @@ describe("compactConversation", () => {
       cancelled: (reason) => new Error(reason),
       idleFraction: 0.85,
       summarizing: (threadId, active) => { if (threadId === thread) summarizing.push(active); },
+      ...(options.sessionMemory ? { sessionMemory: options.sessionMemory } : {}),
     };
     const instance = { instanceId: "engine", driverKind: "claudeAgent", adapter: { capabilities: { nativeCompaction: options.nativeCompaction ?? true } } };
     const run = (manual: boolean) => createConversationCompaction(deps)({ bot, threadId: thread, generation: "g", instance, model: "model", excludedIds: new Set(), manual });
@@ -265,5 +270,73 @@ describe("compactConversation", () => {
     const done = setup({ tokens: 50_000, engineCompact: true });
     await done.run(true);
     expect(done.summarizing).toEqual([]);
+  });
+
+  describe("session memory and new windows", () => {
+    const sessions = (dir: string) => join(dir, "workspaces", bot.id, "memory", "sessions");
+    const memory = (dir: string): NonNullable<ConversationCompactionDeps["sessionMemory"]> => ({
+      pendingNewContext: (botId, threadId) => pendingNewContext(botId, threadId, dir),
+      read: (botId, threadId) => readSessionMemory(botId, threadId, dir),
+      noteNewContext: (botId, threadId, request, record) => noteNewContext(botId, threadId, request, record, dir),
+      thrashCooling: (threadId) => thrashCooling(threadId, dir),
+      noteThrash: (threadId) => noteThrash(threadId, 10, dir),
+    });
+    const note = "---\nwindow: 1\nupdated: 2026-12-24T05:00:00.000Z\n---\n\n# Goal\nKeep the report short\n\n# Next step\nSend it\n";
+    const write = (dir: string, name: string, text: string) => {
+      mkdirSync(sessions(dir), { recursive: true });
+      writeFileSync(join(sessions(dir), name), text, "utf8");
+    };
+    const temp = () => mkdtempSync(join(tmpdir(), "omb-ctx-"));
+
+    it("opens a new window from the session note when the model asked for one, even below every line", async () => {
+      const dir = temp();
+      try {
+        write(dir, `${thread}.md`, note);
+        write(dir, `${thread}.new-context.json`, JSON.stringify({ reason: "context nearly full" }));
+        const c = setup({ tokens: 50_000, nativeCompaction: false, sessionMemory: memory(dir) });
+        await c.run(false);
+        expect(c.folds()).toHaveLength(1);
+        expect(c.folds()[0]!.compaction).toMatchObject({ by: "new_context", seed: "session-memory", tokensBefore: 50_000 });
+        expect(c.folds()[0]!.compaction!.summary).toBe(note.trim());
+        expect(pendingNewContext(bot.id, thread, dir)).toBeNull();
+        expect(readWindows(bot.id, thread, dir)).toHaveLength(1);
+        const onDisk = JSON.parse(readFileSync(join(sessions(dir), `${thread}.windows.json`), "utf8")) as { version: number; windows: { window: number; reason: string }[] };
+        expect(onDisk.version).toBe(1);
+        expect(onDisk.windows).toMatchObject([{ window: 1, reason: "context nearly full" }]);
+        expect(readFileSync(join(sessions(dir), `${thread}.md`), "utf8")).toContain("window: 2");
+      } finally { rmSync(dir, { recursive: true, force: true }); }
+    });
+
+    it("falls back to a rolled summary when there is no session note to seed the window with", async () => {
+      const dir = temp();
+      try {
+        write(dir, `${thread}.new-context.json`, JSON.stringify({ reason: "nearly full" }));
+        const c = setup({ tokens: 50_000, nativeCompaction: false, sessionMemory: memory(dir), generateText: () => async () => "ROLLED SUMMARY" });
+        await c.run(false);
+        expect(c.folds()[0]!.compaction).toMatchObject({ by: "new_context", seed: "draft" });
+        expect(c.folds()[0]!.compaction!.summary).toContain("ROLLED SUMMARY");
+        expect(readWindows(bot.id, thread, dir)).toHaveLength(1);
+      } finally { rmSync(dir, { recursive: true, force: true }); }
+    });
+
+    it("parks automatic folds for the cooldown after a fold that did not shrink the context, and still honours a new-window request", async () => {
+      const dir = temp();
+      try {
+        const c = setup({ tokens: 185_000, nativeCompaction: false, applied: "rec", record: { by: "harness", tokensBefore: 200_000 }, sessionMemory: memory(dir) });
+        await c.run(false);
+        expect(c.folds()).toHaveLength(0);
+        expect(c.notes()).toHaveLength(1);
+        expect(thrashCooling(thread, dir)).toBe(true);
+        await c.run(false);
+        expect(c.notes()).toHaveLength(1);
+        expect(c.folds()).toHaveLength(0);
+
+        write(dir, `${thread}.md`, note);
+        write(dir, `${thread}.new-context.json`, JSON.stringify({ reason: "asked by the model" }));
+        await c.run(false);
+        expect(c.folds()).toHaveLength(1);
+        expect(c.folds()[0]!.compaction).toMatchObject({ by: "new_context" });
+      } finally { rmSync(dir, { recursive: true, force: true }); }
+    });
   });
 });

@@ -3228,6 +3228,8 @@
   "usage.history.export": "Exportar CSV",
   "usage.history.owner": "Este equipo",
   "usage.history.botToBot": "Entre bots",
+  "usage.history.contextSummary": "Context summary",
+  "usage.history.helperModel": "Helper model",
   "usage.history.routine": "Rutina: {name}",
   "usage.budget.title": "Límite de gasto mensual",
   "usage.budget.subtitle": "Cuando el coste del mes alcanza el límite, ningún bot de esta instalación empieza un turno hasta que un admin lo suba. Los admins reciben un aviso una vez al mes al llegar al nivel de advertencia y otro al llegar al límite.",
@@ -7725,5 +7727,6 @@
   "hindsightOffer.body": "Hindsight, nuestro socio, recuerda lo importante de cada chat para que tus bots sigan donde lo dejaste.",
   "hindsightOffer.setUp": "Configurar",
   "routines.event.botsOwnRuns": "Cada uno de estos {count} bots la ejecuta por su cuenta.",
-  "voice.microphone.lost": "El micrófono que elegiste se desconectó, así que la llamada no te oye. Vuelve a conectarlo o elige otro micrófono en Ajustes y empieza la llamada de nuevo."
+  "voice.microphone.lost": "El micrófono que elegiste se desconectó, así que la llamada no te oye. Vuelve a conectarlo o elige otro micrófono en Ajustes y empieza la llamada de nuevo.",
+  "settings.ai.context": "Context management"
 }

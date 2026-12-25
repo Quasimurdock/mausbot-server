@@ -63,7 +63,7 @@ export async function draftSummary(history: readonly ReplayEntry[], options: Sum
 async function summarize(history: readonly ReplayEntry[], options: SummaryOptions): Promise<string> {
   const fallback = deterministicSummary(history);
   if (!options.generateText) return fallback;
-  const timeout = AbortSignal.timeout(options.timeoutMs ?? 20_000);
+  const timeout = AbortSignal.timeout(options.timeoutMs ?? 60_000);
   const signal = AbortSignal.any([options.signal, timeout]);
   let model: string | undefined;
   let abort: (() => void) | undefined;

@@ -98,6 +98,8 @@ describe("trace helpers", () => {
   it("names the groupings that are not a person in plain words", () => {
     expect(usageGroupLabel("user", { key: "owner", label: "This computer" })).toBe("This computer");
     expect(usageGroupLabel("user", { key: "bot", label: "Bot to bot" })).toBe("Bot to bot");
+  expect(usageGroupLabel("user", { key: "helper:compaction", label: "Context summary" })).toBe("Context summary");
+  expect(usageGroupLabel("user", { key: "helper", label: "Helper model" })).toBe("Helper model");
     expect(usageGroupLabel("user", { key: "routine:r1", label: "Routine: Morning digest" })).toBe("Routine: Morning digest");
     expect(usageGroupLabel("user", { key: "user:ada@example.test", label: "ada@example.test" })).toBe("ada@example.test");
     expect(usageGroupLabel("routine", { key: "manual", label: "Not from a routine" })).toBe("Not from a routine");

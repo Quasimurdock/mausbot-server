@@ -1,4 +1,5 @@
 import type { ContextBreakdown } from "../../shared/context-breakdown";
+import type { ContextManagementStatus, ContextThresholds } from "../../shared/context-management";
 import type { Bot, Group } from "@/state/store";
 import { t } from "./i18n";
 import type { ContextTone } from "./usage";
@@ -8,6 +9,8 @@ export interface ContextReading {
   window?: number;
   percent?: number;
   tone: ContextTone;
+  /** True when the count is a byte estimate rather than the engine's own reading. */
+  estimated?: boolean;
 }
 
 const positive = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value) && value > 0;
@@ -26,6 +29,42 @@ export function roomContextReadings(group: Pick<Group, "memberContext">, members
     const reading = measured ? contextReading(measured.tokens, measured.window) : null;
     return reading ? [{ bot, reading, requested: measured?.compactRequested === true }] : [];
   });
+}
+
+
+/** The line the composer control colours itself by: neutral below steer, warning at steer, danger at hard. */
+export function toneForThresholds(tokens: number, thresholds: Pick<ContextThresholds, "steer" | "hard">): ContextTone {
+  if (tokens >= thresholds.hard) return "danger";
+  if (tokens >= thresholds.steer) return "warning";
+  return "quiet";
+}
+
+export interface ContextScaleTick { line: "quiet" | "steer" | "hard"; percent: number }
+
+const clampPercent = (tokens: number, window: number): number => Math.max(0, Math.min(100, Math.round((tokens / window) * 1000) / 10));
+
+/** Where the quiet, steer and hard lines sit on a 0..100 bar of `window` tokens (tick percents clamp to the bar). */
+export function thresholdScales(window: number, thresholds: Pick<ContextThresholds, "quiet" | "steer" | "hard">): ContextScaleTick[] {
+  if (!positive(window)) return [];
+  return [
+    { line: "quiet", percent: clampPercent(thresholds.quiet, window) },
+    { line: "steer", percent: clampPercent(thresholds.steer, window) },
+    { line: "hard", percent: clampPercent(thresholds.hard, window) },
+  ];
+}
+
+/** Room members carry only their own reading, so their ticks come from the same ladder ratios on the window they report. */
+export function windowThresholds(window: number): Pick<ContextThresholds, "quiet" | "steer" | "hard"> {
+  const size = Math.max(1, Math.floor(window));
+  return { quiet: Math.floor(Math.max(size * 0.5, 70_000)), steer: Math.floor(Math.max(size * 0.65, 130_000)), hard: Math.floor(Math.min(size * 0.75, size * 0.9)) };
+}
+
+/** The panel reading the server assembles for a conversation, as the meter and the trigger show it. */
+export function readingFromManagement(management: ContextManagementStatus | null | undefined): ContextReading | null {
+  if (!management || !positive(management.tokens)) return null;
+  const window = management.windowKnown && positive(management.window) ? management.window : undefined;
+  const percent = window && management.percent !== null ? Math.min(999, Math.round(management.percent)) : undefined;
+  return { tokens: management.tokens, window, percent, tone: toneForThresholds(management.tokens, management.thresholds), ...(management.estimated ? { estimated: true } : {}) };
 }
 
 const ROWS = ["systemPrompt", "memoryFiles", "tools", "skills", "toolCalls", "messages", "other", "reserved", "free"] as const;

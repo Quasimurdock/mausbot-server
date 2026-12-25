@@ -4657,6 +4657,8 @@
   "usage.history.export": "ส่งออก CSV",
   "usage.history.owner": "คอมพิวเตอร์เครื่องนี้",
   "usage.history.botToBot": "บอทถึงบอท",
+  "usage.history.contextSummary": "Context summary",
+  "usage.history.helperModel": "Helper model",
   "usage.history.routine": "routine: {name}",
   "usage.history.privateRoutine": "routine ส่วนตัว",
   "usage.history.privateBot": "บอทส่วนตัว",
@@ -13240,5 +13242,6 @@
   "hindsightOffer.title": "ให้บอทของคุณมีหน่วยความจำระยะยาว",
   "hindsightOffer.body": "Hindsight พาร์ตเนอร์ของเรา จำสิ่งสำคัญจากทุกแชต เพื่อให้บอทของคุณทำต่อจากจุดที่คุณค้างไว้",
   "hindsightOffer.setUp": "ตั้งค่า",
-  "voice.microphone.lost": "ไมโครโฟนที่คุณเลือกถูกตัดการเชื่อมต่อ สายจึงไม่ได้ยินเสียงคุณ เสียบไมโครโฟนนั้นอีกครั้ง หรือเลือกไมโครโฟนอื่นในการตั้งค่า แล้วเริ่มสายใหม่"
+  "voice.microphone.lost": "ไมโครโฟนที่คุณเลือกถูกตัดการเชื่อมต่อ สายจึงไม่ได้ยินเสียงคุณ เสียบไมโครโฟนนั้นอีกครั้ง หรือเลือกไมโครโฟนอื่นในการตั้งค่า แล้วเริ่มสายใหม่",
+  "settings.ai.context": "Context management"
 }

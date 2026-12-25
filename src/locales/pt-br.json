@@ -4749,6 +4749,8 @@
   "usage.history.export": "Exportar CSV",
   "usage.history.owner": "Este computador",
   "usage.history.botToBot": "Entre bots",
+  "usage.history.contextSummary": "Context summary",
+  "usage.history.helperModel": "Helper model",
   "usage.history.routine": "Rotina: {name}",
   "usage.history.privateRoutine": "Rotina privada",
   "usage.history.privateBot": "Bot privado",
@@ -14405,5 +14407,6 @@
   "hindsightOffer.title": "Dê aos seus bots memória de longo prazo",
   "hindsightOffer.body": "O Hindsight, nosso parceiro, lembra o que importa de cada conversa para que seus bots continuem de onde você parou.",
   "hindsightOffer.setUp": "Configurar",
-  "voice.microphone.lost": "O microfone escolhido foi desconectado, então a chamada não está ouvindo você. Conecte-o de novo ou escolha outro microfone em Configurações e comece a chamada de novo."
+  "voice.microphone.lost": "O microfone escolhido foi desconectado, então a chamada não está ouvindo você. Conecte-o de novo ou escolha outro microfone em Configurações e comece a chamada de novo.",
+  "settings.ai.context": "Context management"
 }

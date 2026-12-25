@@ -79,6 +79,17 @@ export interface ConversationCompactionDeps {
   idleFraction: number;
   /** Told true when a summary of a conversation someone is waiting on starts, and false once it is written, failed or stopped. */
   summarizing?(threadId: string, active: boolean): void;
+  /** Session notes and markers for the layered context management path; absent keeps stock compaction. */
+  sessionMemory?: CompactionSessionMemory;
+}
+
+/** Session notes and markers as the compaction path reads them: the note-taker and the context MCP own the files. */
+export interface CompactionSessionMemory {
+  pendingNewContext(botId: string, threadId: string): { reason: string } | null;
+  read(botId: string, threadId: string): string | null;
+  noteNewContext(botId: string, threadId: string, request: { reason: string }, record: { foldedThroughId: string; firstKeptId: string; windowTokens: number }): number;
+  thrashCooling(threadId: string): boolean;
+  noteThrash(threadId: string): void;
 }
 
 export function createConversationCompaction(deps: ConversationCompactionDeps) {
@@ -88,6 +99,8 @@ export function createConversationCompaction(deps: ConversationCompactionDeps) {
     const task = store.taskByThread(bot.id, threadId);
     const settings = deps.context();
     if (!task || (!manual && settings?.autoCompact === false)) return;
+    const sessionMemory = deps.sessionMemory;
+    const ncReq = sessionMemory?.pendingNewContext(bot.id, threadId) ?? null;
     const messages = sinceFreshStart(store.activePath(threadId));
     const context = deps.directContext(bot, threadId, messages);
     const record = deps.latestCompaction(messages) as ({ id: string; firstKeptId?: string; summary: string; foldedThroughId?: string; by?: string; tokensBefore?: number } | undefined);
@@ -111,20 +124,21 @@ export function createConversationCompaction(deps: ConversationCompactionDeps) {
       if (!manual) store.patchTask(bot.id, threadId, { contextFloor: floor });
     }
     const engineCompacts = instance.adapter.capabilities.nativeCompaction === true && deps.engineCompactionOn(instance);
-    if (!manual && !foldDue({ engineCompacts, configuredCompactAt: settings?.compactAt, contextTokens: measurement?.tokens, estimatedBytes: bytes,
+    if (!manual && !ncReq && !sessionMemory?.thrashCooling(threadId) && !foldDue({ engineCompacts, configuredCompactAt: settings?.compactAt, contextTokens: measurement?.tokens, estimatedBytes: bytes,
       window, nativeCompactAt: deps.nativeCompactTokens(instance, model), floor, idleFraction: idle ? deps.idleFraction : 1 })) return;
     // A fold that did not shrink the context refills within a few turns and would fold again each time. Say what is
     // happening once, and leave the conversation for the person instead of thrashing. Compact now still folds.
-    if (!manual && record?.by === "harness" && foldThrashing(record.tokensBefore, measurement?.tokens)) {
+    if (!manual && !ncReq && record?.by === "harness" && foldThrashing(record.tokensBefore, measurement?.tokens)) {
+      sessionMemory?.noteThrash(threadId);
       const note = serverLine(conversationLanguage(threadId), "server.compaction.thrashing");
       if (!messages.some((m) => m.kind === "activity" && m.tool?.name === note)) {
         store.appendMessage(threadId, { role: "bot", kind: "activity", tool: { name: note, ok: false } });
       }
       return;
     }
-    const fold = manual ? { folded: history, firstKeptId: "" } : foldPoint(history);
+    const fold = manual && !ncReq ? { folded: history, firstKeptId: "" } : (foldPoint(history) ?? (ncReq ? { folded: history, firstKeptId: "" } : null));
     if (!fold) return;
-    const foldedThroughId = manual
+    const foldedThroughId = manual && !ncReq
       ? context.findLast(entry => !excludedIds.has(entry.id))?.id
       : fold.folded.at(-1)?.id;
     if (!foldedThroughId) return;
@@ -144,7 +158,8 @@ export function createConversationCompaction(deps: ConversationCompactionDeps) {
       if (engine !== "skipped") return;
       if (seededFloor && manual) store.patchTask(bot.id, threadId, { contextFloor: floor });
       if (!idle && deps.summarizing) { shown = true; deps.summarizing(threadId, true); }
-      const summary = await draftSummary(fold.folded, { signal: controller.signal, threadId, generateText: deps.generateText(bot.id, instance) });
+      const ncSeed = ncReq ? sessionMemory?.read(bot.id, threadId) ?? null : null;
+      const summary = ncSeed ?? await draftSummary(fold.folded, { signal: controller.signal, threadId, generateText: deps.generateText(bot.id, instance) });
       if (!idle && !deps.claimIsCurrent(bot.id, generation, threadId)) throw deps.cancelled("context summarization stopped");
       controller.signal.throwIfAborted();
       if (prefix !== JSON.stringify(sinceFreshStart(store.activePath(threadId)).slice(0, messages.length))) {
@@ -154,8 +169,10 @@ export function createConversationCompaction(deps: ConversationCompactionDeps) {
       store.appendMessage(threadId, {
         role: "bot", kind: "compaction",
         compaction: { summary, firstKeptId: fold.firstKeptId, foldedThroughId,
-          tokensBefore: measurement?.tokens ?? Math.ceil(bytes / 4), by: manual ? "person" : "harness" },
+          tokensBefore: measurement?.tokens ?? Math.ceil(bytes / 4), by: ncReq ? "new_context" : manual ? "person" : "harness",
+          ...(ncReq ? { seed: ncSeed ? "session-memory" : "draft" } : {}) },
       }, { kind: "compaction.append", key: `${threadId}:${messages.at(-1)?.id}:${fold.firstKeptId}` });
+      if (ncReq) sessionMemory?.noteNewContext(bot.id, threadId, ncReq, { foldedThroughId, firstKeptId: fold.firstKeptId, windowTokens: window });
     } finally {
       if (shown) deps.summarizing?.(threadId, false);
       if (deps.controllers.get(threadId)?.generation === generation) deps.controllers.delete(threadId);

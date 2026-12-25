@@ -496,6 +496,18 @@ describe("usage summaries", () => {
     expect(usageCsv([helper]).split("\n")[1]).toBe("2026-09-02T11:00:00.000Z,Clerk,claude-haiku-4-5,claudeAgent,Helper model,1200,300,900,0.002,reported,memory-1,,");
   });
 
+  it("sets the compaction summary apart from other helper writing", () => {
+    const trigger = { kind: "helper" as const, botId: "b2", job: "compaction" as const };
+    expect(triggerKey(trigger)).toBe("helper:compaction");
+    expect(triggerLabel(trigger)).toBe("Context summary");
+    const summary: UsageRow = {
+      ...row({ botId: "b2", botName: "Clerk", threadId: "compaction-1", instanceId: "openrouter", driverKind: "openai-compat", model: "qwen/qwen3.8-flash", costUsd: 0.001, trigger }),
+      at: "2026-09-02T11:00:00.000Z",
+    };
+    const groups = summarizeUsage([summary], "user").groups;
+    expect(groups.find((group) => group.key === "helper:compaction")).toMatchObject({ label: "Context summary", turns: 1, costUsd: 0.001 });
+  });
+
   it("exports spreadsheet-safe CSV with one line per turn", () => {
     const csv = usageCsv([
       rows[0]!,

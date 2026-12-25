@@ -5151,6 +5151,8 @@
   "usage.history.export": "CSV exporteren",
   "usage.history.owner": "Deze computer",
   "usage.history.botToBot": "Bot naar bot",
+  "usage.history.contextSummary": "Context summary",
+  "usage.history.helperModel": "Helper model",
   "usage.history.routine": "Routine: {name}",
   "usage.history.privateRoutine": "Privéroutine",
   "usage.history.privateBot": "Privébot",
@@ -14606,5 +14608,6 @@
   "settings.vault.masked.name.onepasswordToken": "Servicetoken van 1Password",
   "settings.vault.masked.title": "Gemaskeerde woorden",
   "skins.tagline.christmas": "Een besneeuwde dennennacht, verlicht in bessenrood. Kerstmans arrenslee optioneel.",
-  "skins.tagline.christmas-day": "Verse sneeuw onder witte toppen, in bessenrood. Kerstmans sleeafdaling optioneel."
+  "skins.tagline.christmas-day": "Verse sneeuw onder witte toppen, in bessenrood. Kerstmans sleeafdaling optioneel.",
+  "settings.ai.context": "Context management"
 }

@@ -4313,6 +4313,8 @@
   "usage.history.export": "CSV Dışa Aktar",
   "usage.history.owner": "Bu bilgisayar",
   "usage.history.botToBot": "Bottan bota",
+  "usage.history.contextSummary": "Context summary",
+  "usage.history.helperModel": "Helper model",
   "usage.history.routine": "Rutin: {name}",
   "usage.history.privateRoutine": "Özel rutin",
   "usage.history.privateBot": "Özel bot",
@@ -14090,5 +14092,6 @@
   "hindsightOffer.title": "Botlarına uzun süreli bellek ver",
   "hindsightOffer.body": "Ortağımız Hindsight her sohbetten önemli olanı hatırlar, böylece botların kaldığın yerden devam eder.",
   "hindsightOffer.setUp": "Kur",
-  "voice.microphone.lost": "Seçtiğin mikrofonun bağlantısı kesildi, bu yüzden arama seni duymuyor. Onu yeniden bağla ya da Ayarlar'dan başka bir mikrofon seç, sonra aramayı yeniden başlat."
+  "voice.microphone.lost": "Seçtiğin mikrofonun bağlantısı kesildi, bu yüzden arama seni duymuyor. Onu yeniden bağla ya da Ayarlar'dan başka bir mikrofon seç, sonra aramayı yeniden başlat.",
+  "settings.ai.context": "Context management"
 }

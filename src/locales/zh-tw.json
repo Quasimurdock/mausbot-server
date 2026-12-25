@@ -4101,6 +4101,8 @@
   "usage.history.export": "匯出 CSV",
   "usage.history.owner": "這台電腦",
   "usage.history.botToBot": "機器人對機器人",
+  "usage.history.contextSummary": "上下文摘要",
+  "usage.history.helperModel": "輔助模型",
   "usage.history.routine": "例行工作：{name}",
   "usage.budget.title": "每月花費上限",
   "usage.budget.subtitle": "一旦當月回報的費用達到上限，這個安裝實例中就不會有任何機器人開始新的回合，直到管理員調高上限為止。",
@@ -14499,5 +14501,6 @@
   "routines.misfireSkipHelp": "在电脑休眠或 OpenMausBot 未运行时到点的运行不会补跑，下一次按计划时间执行。",
   "routines.misfireCatchUpHelp": "在电脑休眠或 OpenMausBot 未运行时到点的运行，恢复后会补跑最近的一次，前提是它还没过太久。",
   "routines.misfireMaxDelayLabel": "仅当错过不超过",
-  "voice.microphone.lost": "你選的麥克風已中斷連接，所以通話聽不到你。請重新接上，或在設定中選擇其他麥克風，然後重新開始通話。"
+  "voice.microphone.lost": "你選的麥克風已中斷連接，所以通話聽不到你。請重新接上，或在設定中選擇其他麥克風，然後重新開始通話。",
+  "settings.ai.context": "Context management"
 }

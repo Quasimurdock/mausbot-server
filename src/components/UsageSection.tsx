@@ -92,6 +92,8 @@ export function usageGroupLabel(groupBy: UsageGroupBy, group: Pick<UsageGroup, "
   if (groupBy !== "user") return group.label;
   if (group.key === "owner") return t("usage.history.owner");
   if (group.key === "bot") return t("usage.history.botToBot");
+  if (group.key === "helper:compaction") return t("usage.history.contextSummary");
+  if (group.key === "helper") return t("usage.history.helperModel");
   if (group.key.startsWith("routine:")) return t("usage.history.routine", { name: group.label.replace(/^Routine: /, "") });
   return group.label;
 }

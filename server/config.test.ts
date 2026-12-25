@@ -2032,6 +2032,15 @@ describe("credential env preference", () => {
     expect(loadConfig().context).toEqual({ rebuildBytes: 32_000, replayToolHistory: true });
   });
 
+  it("merges context.manage deeply and clears the summary model without touching the rest", () => {
+    saveConfig({ context: { manage: { enabled: true, l2: { startFraction: 0.5 }, summaryModel: { instanceId: "openrouter", model: "qwen/qwen3.8-flash" } } } });
+    saveConfig({ context: { manage: { l2: { keepToolResults: 3 } } } });
+    expect(loadConfig().context).toEqual({ manage: { enabled: true, l2: { startFraction: 0.5, keepToolResults: 3 }, summaryModel: { instanceId: "openrouter", model: "qwen/qwen3.8-flash" } } });
+    saveConfig({ context: { compactAt: 0.6 } });
+    saveConfig({ context: { manage: { summaryModel: null } } });
+    expect(loadConfig().context).toEqual({ compactAt: 0.6, manage: { enabled: true, l2: { startFraction: 0.5, keepToolResults: 3 } } });
+  });
+
   it("falls back to the config file when the env var is unset (dev mode)", () => {
     writeFileSync(
       join(DATA_DIR, "config.json"),

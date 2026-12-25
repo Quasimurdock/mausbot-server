@@ -34,7 +34,7 @@ const ARCHIVE_HITS = 2;
 const CONVERSATION_HITS = 4;
 export const MIN_TERMS_FOR_TWO = 5;
 const NOT_RECALLED = new Set(["MEMORY.md", "memory/archive.md"]);
-const recalled = (file: string) => !NOT_RECALLED.has(file) && !file.startsWith("memory/log/");
+const recalled = (file: string) => !NOT_RECALLED.has(file) && !file.startsWith("memory/log/") && !file.startsWith("memory/sessions/");
 
 export const RECALL_OPEN =
   "Recalled for this message — passages from your own memory files and earlier conversations, found by OpenMausBot because they share words with the message below." +

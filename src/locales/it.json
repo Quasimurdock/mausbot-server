@@ -4628,6 +4628,8 @@
   "usage.history.export": "Esporta CSV",
   "usage.history.owner": "Questo computer",
   "usage.history.botToBot": "Da bot a bot",
+  "usage.history.contextSummary": "Context summary",
+  "usage.history.helperModel": "Helper model",
   "usage.history.routine": "Routine: {name}",
   "usage.history.privateRoutine": "Routine privata",
   "usage.history.privateBot": "Bot privato",
@@ -13884,5 +13886,6 @@
   "hindsightOffer.title": "Dai ai tuoi bot una memoria a lungo termine",
   "hindsightOffer.body": "Hindsight, nostro partner, ricorda ciò che conta di ogni chat, così i tuoi bot riprendono da dove avevi lasciato.",
   "hindsightOffer.setUp": "Configura",
-  "voice.microphone.lost": "Il microfono scelto si è scollegato, quindi la chiamata non ti sente. Ricollegalo o scegli un altro microfono nelle Impostazioni, poi riavvia la chiamata."
+  "voice.microphone.lost": "Il microfono scelto si è scollegato, quindi la chiamata non ti sente. Ricollegalo o scegli un altro microfono nelle Impostazioni, poi riavvia la chiamata.",
+  "settings.ai.context": "Context management"
 }

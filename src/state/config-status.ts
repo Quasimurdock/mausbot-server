@@ -9,6 +9,7 @@ import type { VoicePlaybackRate } from "../../shared/voice-playback";
 import type { OnboardingStatus } from "@/lib/onboarding";
 import type { ModelSelection } from "./store";
 import type { BotSandboxStatus } from "../../shared/bot-sandbox";
+import type { ContextManageSettings } from "../../shared/context-management";
 
 /** A saved credential: whether it is set and, for admins, its last four characters. The key itself never comes back. */
 export interface SavedKey { configured: boolean; last4?: string }
@@ -108,6 +109,8 @@ export interface ConfigStatus {
   routinesUnreadable?: true;
   threads?: { maxConcurrentPerBot: number; eventLogMaxBytes?: number; eventLogRetentionDays?: number };
   threadTitles?: { model: Pick<ModelSelection, "instanceId" | "model"> | null; followUp: boolean; instances: string[] };
+  /** Context management (2.0) settings and the auto-compact point; compactAt is a share of the window, or null for the model's default. */
+  context?: { manage: ContextManageSettings; compactAt: number | null };
   automaticRecovery?: { enabled: boolean; backup?: ModelSelection };
   /** Prompt-cache keep-warm for idle Claude threads. Absent from older servers. */
   cacheKeepWarm?: { enabled: boolean; windowMinutes: number };
