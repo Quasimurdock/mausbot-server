@@ -6,8 +6,8 @@ the default suite ever trying to start a VM.
 
 | Layer | Needs | Enabled by | Files |
 |---|---|---|---|
-| Unit — config, state machine, metrics, health, desired state and reconcile (GW-405) | Node 24 only | always | `companion/test/gateway/config.test.ts`, `runtime.test.ts`, `health.test.ts`, `reconcile.test.ts` |
-| Integration — a real E2E session to a real host process | Node 24 only (no KVM) | always | `companion/test/gateway/interop.test.ts` |
+| Unit — config, state machine, metrics, health, desired state and reconcile (GW-405), browser auth (GW-203), host-side provision/revoke/rotate (GW-304/305) | Node 24 only | always | `companion/test/gateway/config.test.ts`, `runtime.test.ts`, `health.test.ts`, `reconcile.test.ts`, `browser-auth.test.ts`, `provision.test.ts`, `revoke.test.ts` |
+| Integration — a real E2E session to a real host process, including the loopback origin bridge (GW-201/202) | Node 24 only (no KVM) | always | `companion/test/gateway/interop.test.ts`, `bridge.test.ts` |
 | Sandbox — a real microsandbox runtime (Windows WHP or Linux + KVM) | `msb` installed and its host setup ready | `OMB_SANDBOX_INTEGRATION=1` | `companion/test/gateway/sandbox/*.test.ts` (`reconcile.live.test.ts`, GW-405) |
 
 The default `pnpm test` runs the first two. Nothing in the default suite imports a microsandbox SDK: the provider
