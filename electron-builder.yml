@@ -7,7 +7,7 @@ protocols:
     schemes: [openmausbot]
 
 # In-app auto-update reads latest-mac.yml + the .zip (macOS) or latest.yml +
-# the NSIS .exe (Windows) from the PUBLIC releases in this source repo.
+# the NSIS .exe (Windows) from the PUBLIC releases of this fork's repository.
 # Public → no token on users' machines. Baked into
 # app-update.yml; both metadata files are emitted here even with
 # --publish never, and must be uploaded to the GitHub release alongside the
@@ -15,8 +15,8 @@ protocols:
 # stranded on its installed version.
 publish:
   - provider: github
-    owner: milind-soni
-    repo: OpenMausBot
+    owner: Quasimurdock
+    repo: mausbot-server
 
 directories:
   buildResources: build
