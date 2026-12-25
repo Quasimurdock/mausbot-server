@@ -64,6 +64,21 @@ export class DesiredStateError extends Error {
   }
 }
 
+/**
+ * The contract `Reconciler` needs from wherever the desired state lives: the JSON file (`DesiredStateStore`) by
+ * default, or the SQLite state database (`GatewayStateDb`, GW-601). A store hands out mutable rows, the caller
+ * changes them in place, and `save()` persists whatever changed; a store with a second writer may refuse `save()`
+ * with its own conflict error instead of overwriting.
+ */
+export interface DesiredStateBackend {
+  list(): DesiredIdentity[];
+  get(identityId: string): DesiredIdentity | undefined;
+  save(): void;
+  requestRunning(identityId: string, spec: SandboxSpec, now?: number): DesiredIdentity;
+  requestStopped(identityId: string, now?: number): DesiredIdentity;
+  revoke(identityId: string, now?: number): DesiredIdentity;
+}
+
 const DESIRED: readonly string[] = ["running", "stopped", "revoked"];
 const STATES: readonly string[] = ["missing", "stopped", "starting", "running", "failed"];
 
@@ -158,7 +173,7 @@ function parseRecord(raw: unknown): DesiredIdentity | null {
  * empty would silently forget every running identity, and the reconcile loop would then do nothing about VMs that are
  * still up. Same rule as the provisioning CLI applies to devices.json.
  */
-export class DesiredStateStore {
+export class DesiredStateStore implements DesiredStateBackend {
   readonly file: string;
   private readonly records = new Map<string, DesiredIdentity>();
 
@@ -321,7 +336,7 @@ export interface ReconcileEntry {
 
 export interface ReconcileOptions {
   readonly provider: SandboxProvider;
-  readonly store?: DesiredStateStore;
+  readonly store?: DesiredStateBackend;
   readonly clock?: () => number;
   readonly baseDelayMs?: number;
   readonly maxDelayMs?: number;
@@ -346,7 +361,7 @@ interface Token {
 const reason = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 
 export class Reconciler {
-  readonly store: DesiredStateStore;
+  readonly store: DesiredStateBackend;
   private readonly provider: SandboxProvider;
   private readonly clock: () => number;
   private readonly baseDelayMs: number;
