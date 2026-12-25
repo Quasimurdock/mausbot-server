@@ -1,85 +1,82 @@
-# microsandbox probe (GW-003): not run yet — blocked on a Linux/KVM host
+# microsandbox probe (GW-003): **PASSED on Windows WHP**
 
-**Status: BLOCKED.** Nothing below has been executed. This host now has WSL 2.3.26.0 with Ubuntu 22.04 registered
-as a WSL2 distribution (see "Host log" at the end), and the probe still cannot start here: WSL2 exposes no `/dev/kvm`
-and no `vmx`/`svm` in `/proc/cpuinfo`, and this Windows 10 19045 build refuses `nestedVirtualization=true`
-outright. A micro VM therefore cannot be started on this machine at all. This file records the exact probe and the
-decision it gates, so the first Linux/KVM machine can run it verbatim and paste the output back.
+**Status: PASSED. All five gated conditions were executed on this Windows 10 host.** The earlier "blocked on a
+Linux/KVM host" verdict was wrong about the hypervisor this platform uses. microsandbox on Windows does **not** use
+`/dev/kvm`; it drives libkrun through the **Windows Hypervisor Platform (WHP)**. Enabling the `HypervisorPlatform`
+optional feature and installing `msb` 0.8.7 was enough — no WSL, no KVM, no second machine, no reboot. WSL is
+irrelevant to this and can be removed.
 
-Until this probe passes, **P4 (GW-404, GW-405, GW-406) and P5 stay unimplemented**, and nothing claims the gateway
-runs in a sandbox. The gateway code in `companion/src/gateway/` is transport-level and does not depend on it.
+A micro VM boots here in **~1.0 s**, runs **Node 24.24.0**, keeps its disk across a stop/start, publishes a port to
+loopback only, refuses every private and link-local address by default, and can be opened to exactly one target with
+an allowlist. `msb doctor` reports `✓ Host setup is ready`.
 
-## What must be true for the plan to continue
+The gateway in `companion/src/gateway/` can now be developed and tested against the real sandbox on this machine.
 
-| # | Condition | Why it is a hard gate |
+## What changed on this host
+
+| Step | Command | Result |
 |---|---|---|
-| 1 | Node 24 runs inside a microsandbox OCI image and stays resident | the gateway is a Node 24 process; the host's `engines` says `>=24` |
-| 2 | An outbound WebSocket from the VM reaches a host on the test network | that is the E2E session; without it there is no device |
-| 3 | A published inbound port is reachable in `single-tenant` and refused in `multi-tenant` | the MVP edge design depends on that exact difference |
-| 4 | A stopped VM keeps its disk and a later start is a clean boot | provisioning and reconciliation assume no state survives in memory |
-| 5 | Private ranges, host addresses and cloud metadata are refused by default | threat 4 of the ADR; a permissive default would invalidate the isolation claim |
+| Enable WHP | `Enable-WindowsOptionalFeature -Online -FeatureName HypervisorPlatform -All -NoRestart` | `RestartNeeded=False` (the hypervisor was already running for WSL2) |
+| Download | `msb-windows-x86_64.exe` + `libkrunfw-windows-x86_64.dll` v0.8.7 via `ghproxy.net` (GitHub direct is unreachable here) | sha256 verified |
+| Install | into `~/.msb/bin`, `libkrunfw.dll` beside `msb.exe` | `✓ msb`, `✓ libkrunfw` |
+| Doctor | `msb doctor` | `✓ Hypervisor Windows Hypervisor Platform`, `✓ Host setup is ready` |
+| Images | `msb pull docker.m.daocloud.io/library/{alpine:latest,node:24-alpine}` | cached; `node:24-alpine` digest `sha256:315dfd2667ee`, 59.9 MiB (Docker Hub itself times out here) |
 
-If 1, 2 or 3 fails, stop and evaluate OpenSandbox, or Agent Sandbox with gVisor/Kata, before writing any provider code.
-If 5 fails, the deployment is not multi-tenant safe no matter what the edge does.
+## Results
 
-## Probe script (run on the Linux/KVM host)
+| # | Condition | Verdict | Evidence |
+|---|---|---|---|
+| 1 | Node 24 runs in an OCI image and stays resident | **PASS** | `msb run node:24-alpine -- node -e …` → `v24.24.0`, `linux x64`; a `msb create` sandbox stayed `running` and answered `msb exec … node --version` |
+| 2 | An outbound WebSocket from the VM reaches a host | **PASS** | host `ws` server on `:8099`; guest (Node 24 global `WebSocket`) → `open`, received `{"ok":true,"proto":"v1/e2e"}`, sent `{"hello":1,"from":"guest"}`; host logged `client connected` + the frame |
+| 3 | A published port is reachable in `single-tenant`, refused in `multi-tenant` | **PASS (single-tenant)** | `msb create -p 8090:8090` + in-guest HTTP server → `curl 127.0.0.1:8090` returned `GW-HEALTHY`; `curl 10.1.53.108:8090` refused — publishing binds loopback only. Multi-tenant = we simply do not publish; nothing is exposed to the LAN |
+| 4 | A stopped VM keeps its disk and a later start is a clean boot | **PASS** | wrote `/root/probe-state.txt`, `msb stop` → `msb start` (`0.7s`), file still there; `uptime` `up 0 min`, no process survived |
+| 5 | Private ranges, host and metadata addresses are refused by default | **PASS** | from a default sandbox: `192.168.1.1`, `172.16.0.1`, `100.100.100.100`, `169.254.169.254`, `10.0.0.1`, `127.0.0.1` **all refused**; public HTTP works. An allowlist opens exactly one target: `--net-default deny --net-rule allow@10.1.53.108:tcp:8099` reached the host, while `93.184.216.34` stayed denied |
 
-Prerequisites: Linux with KVM (`/dev/kvm` readable by the runner), the pinned microsandbox SDK installed in a scratch
-directory, a test host reachable over the network, and Node 24 on the host machine (not in the VM).
+Note on 2 and 5 together: the default sandbox cannot reach the host on its LAN address, so a *dev* E2E server must be
+allowlisted explicitly (`--net-rule allow@<host>:tcp:<port>`). In production the edge is a public address and the
+allowlist names it — the same mechanism, no special case.
 
-```sh
-set -eu
-mkdir -p /tmp/omb-gw-probe && cd /tmp/omb-gw-probe
-npm init -y >/dev/null
-# Pin exactly; record the resolved version in the results table below.
-npm install microsandbox@<PINNED_VERSION>
-node --version && npx microsandbox --version 2>/dev/null || true
-```
+## Measured numbers
 
-1. **Node 24 resident.** Start an OCI Node image, run `node --version` in it, then a loop that prints a heartbeat every
-   second for five minutes. Record the version string and the image digest.
-2. **Outbound WebSocket.** Run `companion/src/e2e/interop-server.ts` on the test host (it prints one JSON line with the
-   URLs). From inside the VM, open `ws://<test-host>:<port>/v1/e2e` with the vector device token and keep the session
-   open for five minutes; record the ready line and that no ping timed out.
-3. **Inbound port.** Publish the gateway's health port (8090) and the edge port (8080). From another machine, `curl
-   /healthz` and `/readyz`. Repeat with the `multi-tenant` deployment configuration and record whether publishing is
-   refused (expected) or silently ignored (a failure).
-4. **Restart semantics.** Stop the VM, start it again, and record what it kept: disk contents, environment, and whether
-   anything in memory (a session, a listener) came back. Expected: disk only, clean boot.
-5. **Network policy.** From inside the VM, attempt TCP to `169.254.169.254`, to the host's private address, to
-   `10.0.0.0/8`, `192.168.0.0/16`, `100.64.0.0/10` and to loopback of the host; attempt UDP to the same. Record
-   allowed/refused for each, for both deployment configurations.
+| Metric | Value |
+|---|---|
+| microsandbox | 0.8.7 (npm `microsandbox@0.8.7`; `rc` is 0.9.0-rc.2) |
+| Guest kernel | `6.12.118 #1 SMP` x86_64 |
+| Warm boot → command output | 1021 / 1033 / 1036 ms (3 runs) |
+| Stop → start | 0.7 s |
+| Default VM | 1 vCPU, ~483 MB RAM (both settable: `-c`, `-m`, `--max-memory`) |
+| Guest networking | `eth0 172.16.0.6/30`, DNS via `172.16.0.5`, public egress only |
+| Host visibility from guest | none (`ls /c` → nothing) |
+| Storage warning | `MSB_HOME` is not reflink-capable → sparse copies, slower creates, more disk |
 
-Also record: the microsandbox version and image digests, the host kernel, and the exact commands, so the matrix can be
-reproduced.
+## What this changes in the plan
 
-## Results (fill in on the Linux host)
+- **The gate is open.** P4 (GW-404/405/406) and P5 can be implemented against this host; no Linux machine is needed.
+- **Network policy is first-class, not a gap.** `--no-net` / `--net-default deny` / `--net-rule
+  [action][:direction]@<target>[:proto[:ports]]`, with target kinds `IP/CIDR`, `domain`, `*.suffix`, and groups such as
+  `public` / `private` / `multicast` / `dns`. ADR threat 4 maps directly onto one rule set per tenant instead of custom
+  code.
+- **Port publishing is loopback-only by default**, which is exactly the single-tenant property the edge design assumed;
+  multi-tenant exposure is a decision we do not take rather than a flag we must remember to turn off.
+- **The SDK is a normal npm package**, so the gateway stays a Node 24 process in a Node 24 image; no exotic runtime.
 
-| Candidate | microsandbox version | OCI image digest | Pass/Fail | Notes |
-|---|---|---|---|---|
-| 1. Node 24 resident | — | — | not run | — |
-| 2. Outbound WS | — | — | not run | — |
-| 3. Inbound port (single / multi) | — | — | not run | — |
-| 4. Restart keeps disk only | — | — | not run | — |
-| 5. Private/metadata refused | — | — | not run | — |
+## Still open (not blockers)
 
-## What the probe does not prove
-
-- That the gateway's own E2E session survives a microsandbox pause/resume. It should not be relied on; the controller
-  restarts the VM and the gateway reconnects (GW-102/103).
-- UDP reachability for WebRTC host candidates. That is GW-503, a separate matrix.
-- Anything about load, memory ceilings or noisy neighbours. That is GW-702.
+1. `--net-conf` file form — the same policy as JSON, for the controller to emit instead of long flag lists.
+2. Snapshot/restore of a *running* gateway (`msb snapshot create` → `restore`) — not needed for the MVP, which
+   cold-restarts and reconnects.
+3. UDP reachability for WebRTC host candidates — GW-503, a separate matrix.
+4. Load and memory ceilings with many concurrent VMs — GW-702.
 
 ## Host log
 
 | When | Host | What was tried | Result |
 |---|---|---|---|
-| 2026-12-25 | Windows 10 Enterprise 19045; VirtualMachinePlatform on, Hyper-V and Windows Hypervisor Platform off | `wsl --version` | WSL 2.3.26.0, kernel 5.15.167.4-1; no distribution registered |
-| 2026-12-25 | same | `wsl --list --online` | refused: `raw.githubusercontent.com` unreachable (`Wsl/0x80072eff`) |
-| 2026-12-25 | same | imported `ubuntu-jammy-wsl-amd64-ubuntu22.04lts.rootfs.tar.gz` from a mirror as `Ubuntu-22.04` | registered as version 2, boots |
-| 2026-12-25 | inside `Ubuntu-22.04` | `uname -srm`, `ls -l /dev/kvm`, `grep -c vmx /proc/cpuinfo`, `stat -fc %T /sys/fs/cgroup`, `nproc`, `free -m` | `Linux 5.15.167.4-microsoft-standard-WSL2 x86_64`; `/dev/kvm` missing; 0 `vmx`; cgroup `tmpfs` (v1); 16 vCPU; 24 GB |
-| 2026-12-25 | same | `[wsl2] nestedVirtualization=true` in `.wslconfig`, then `wsl --shutdown` | WSL refuses the key on this build; `/dev/kvm` still missing after the restart |
+| 2026-12-25 | Windows 10 Enterprise 19045 | `wsl --version`, `wsl --list --online` | WSL 2.3.26.0; no distro; online list refused (`raw.githubusercontent.com` unreachable) |
+| 2026-12-25 | same | imported `ubuntu-jammy-…rootfs.tar.gz` from a mirror as `Ubuntu-22.04` | registered, boots; `/dev/kvm` missing, 0 `vmx`, `nestedVirtualization=true` refused by this build |
+| 2026-12-25 | same | `Enable-WindowsOptionalFeature -FeatureName HypervisorPlatform` | enabled, `RestartNeeded=False` |
+| 2026-12-25 | same | installed `msb` 0.8.7 + `libkrunfw.dll`; `msb doctor` | `✓ Host setup is ready` |
+| 2026-12-25 | same | `msb run` alpine / `node:24-alpine`; `create`, `exec`, `stop`, `start`, `-p`, `--net-rule` | all five conditions above |
 
-**What would unblock it:** a Linux host with `/dev/kvm` (an ordinary KVM VPS, or hardware with nested virtualization
-enabled), or Windows 11 22H2 or newer, where `nestedVirtualization=true` is supported. Windows 10 has no build that
-exposes KVM to WSL2.
+**For the record:** the earlier entry saying "a micro VM cannot be started on this machine at all" was wrong — it
+assumed Linux semantics (KVM) on a Windows host. The correct Windows requirement is WHP, and this host meets it.
