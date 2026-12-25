@@ -59,7 +59,16 @@ export interface RuntimeOptions {
   readonly random?: () => number;
   readonly backoff?: Partial<BackoffPolicy>;
   readonly onStatus?: (status: GatewayStatus) => void;
+  /** Runs once a session is open; the returned attachment is released when that session ends or is replaced. */
+  readonly attach?: SessionAttach;
 }
+
+/** Whatever was bound to one session (the loopback bridge), released when the session stops being current. */
+export interface SessionAttachment {
+  close(): void | Promise<void>;
+}
+
+export type SessionAttach = (session: PhoneSession) => SessionAttachment | void;
 
 const failureCode = (error: unknown): number | null => {
   const code = (error as { code?: unknown } | null)?.code;
@@ -77,8 +86,10 @@ export class GatewayRuntime {
   readonly #random: () => number;
   readonly #backoff: BackoffPolicy;
   readonly #onStatus: ((status: GatewayStatus) => void) | null;
+  readonly #attach: SessionAttach | null;
   #status: GatewayStatus;
   #session: PhoneSession | null = null;
+  #attachment: SessionAttachment | null = null;
   /** Bumped by every attempt and by stop(): any callback from an older generation returns without acting. */
   #generation = 0;
   #stopped = false;
@@ -93,6 +104,7 @@ export class GatewayRuntime {
     this.#random = options.random ?? Math.random;
     this.#backoff = { ...DEFAULT_BACKOFF, ...options.backoff };
     this.#onStatus = options.onStatus ?? null;
+    this.#attach = options.attach ?? null;
     this.#status = initialStatus(this.#timers.now());
   }
 
@@ -127,6 +139,7 @@ export class GatewayRuntime {
     this.#clearStability();
     const session = this.#session;
     this.#session = null;
+    this.#releaseAttachment();
     try {
       session?.close(code);
     } catch {
@@ -173,6 +186,14 @@ export class GatewayRuntime {
       attempt: this.#status.attempt,
       lastFailure: null,
     });
+    this.#releaseAttachment();
+    if (this.#attach) {
+      try {
+        this.#attachment = this.#attach(session) ?? null;
+      } catch {
+        this.#attachment = null;
+      }
+    }
     this.#clearStability();
     this.#stability = this.#timers.setTimeout(() => {
       this.#stability = null;
@@ -186,6 +207,7 @@ export class GatewayRuntime {
     // The session that ended must be the active one: a session replaced by a reconnect says nothing about now.
     if (this.#session !== session || this.#stopped) return;
     this.#session = null;
+    this.#releaseAttachment();
     this.#clearStability();
     this.#carrier = "ws";
     if (session.removed || code === CLOSE.rejected) {
@@ -237,6 +259,17 @@ export class GatewayRuntime {
     if (this.#stability === null) return;
     this.#timers.clearTimeout(this.#stability);
     this.#stability = null;
+  }
+
+  #releaseAttachment(): void {
+    const attachment = this.#attachment;
+    this.#attachment = null;
+    if (!attachment) return;
+    try {
+      void Promise.resolve(attachment.close()).catch(() => {});
+    } catch {
+      // A bridge that fails to release must not take the state machine down.
+    }
   }
 
   #transition(
