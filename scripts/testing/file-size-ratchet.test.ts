@@ -16,7 +16,7 @@ const HARD_CAP = 2000;
 const LISTED_FROM = 1000;
 
 const LINES: Record<string, number> = {
-  "server/index.ts": 14386,
+  "server/index.ts": 14406, // fork: context-management request preparation, settings routes and usage booking
   "src/state/store.tsx": 3201,
   "electron/main.mjs": 2999,
   "electron/home-window.node-test.mjs": 1013,
@@ -25,10 +25,11 @@ const LINES: Record<string, number> = {
   "server/drivers/claude.ts": 1771,
   "server/drivers/acp/core.ts": 1512,
   "server/drivers/codex.ts": 1551,
+  "server/drivers/openai-chat.ts": 1013, // fork: tool-result folding and length-cut shrink/retry live in the OpenAI-compatible turn loop; candidate for extraction.
   "server/routines.ts": 1514,
   "src/components/ComputerPanel.tsx": 1763,
   "src/components/RoutineCalendarPage.tsx": 1397,
-  "server/config.ts": 1189,
+  "server/config.ts": 1191, // fork: context.manage schema and normalization
   "src/components/ChatView.tsx": 1010,
   "server/routine-requests.ts": 1441,
   "src/components/LocalComputerSection.tsx": 1310,

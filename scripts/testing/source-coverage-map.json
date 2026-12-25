@@ -111,6 +111,7 @@
   "shared/command-allowlist.ts",
   "shared/connector-card.ts",
   "shared/context-breakdown.ts",
+  "shared/context-management.ts",
   "shared/direct-messages.ts",
   "shared/group-goal-run.ts",
   "shared/handoff-status.ts",
