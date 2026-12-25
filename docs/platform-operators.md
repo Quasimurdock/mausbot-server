@@ -7,7 +7,7 @@ Use [the matching SDK and server](platform.md). Run the following code in a priv
 The form can show a name, role, instructions and approved connections. Validate what the signed-in operator can change. Generate a stable bot ID for each creation request. Keep customers with independent administrators or storage in separate workspaces.
 
 ```ts
-import { createAdminClient, createPlatformClient } from "@mausbot/sdk"
+import { createAdminClient, createPlatformClient } from "@quasimurdock/mausbot-sdk"
 
 const admin = createAdminClient({
   endpoint: process.env.OMB_ADMIN_ENDPOINT!,

@@ -7,7 +7,7 @@ Start with the [SDK guide](platform.md). Use one persistent writer per workspace
 Store the one-time `monitorKey` separately from the backend and worker secrets. Rotate an older installation once to obtain it. A monitor can only read `GET /health` at its tenant endpoint. Check once a minute and alert on failed requests or a degraded response.
 
 ```ts
-import { createMonitorClient } from "@mausbot/sdk"
+import { createMonitorClient } from "@quasimurdock/mausbot-sdk"
 
 const monitor = createMonitorClient({ endpoint, tenant, token: monitorKey })
 const health = await monitor.health()

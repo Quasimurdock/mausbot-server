@@ -63,7 +63,7 @@ For a local build, run `npm pack ./packages/mausbot-sdk` from the checkout and i
 ## Add chat to a record
 
 ```ts
-import { createTenantRouter, createSessionClient } from "@mausbot/sdk"
+import { createTenantRouter, createSessionClient } from "@quasimurdock/mausbot-sdk"
 
 const route = createTenantRouter(async tenant => directory.get(tenant))
 const backend = await route(identity.tenant)

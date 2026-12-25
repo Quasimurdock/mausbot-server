@@ -9,6 +9,8 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
+// Fork distribution: the unscoped name belongs to upstream. The CLI bin stays `openmausbot`.
+const packageName = "@quasimurdock/openmausbot";
 const out = join(root, "release", "npm");
 const app = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
 
@@ -43,7 +45,7 @@ writeFileSync(
   join(out, "package.json"),
   JSON.stringify(
     {
-      name: "openmausbot",
+      name: packageName,
       version: app.version,
       description: "Run the OpenMausBot server anywhere and pair your devices to it",
       license: "Apache-2.0",
@@ -64,8 +66,8 @@ writeFileSync(
       },
       files: ["cli.js", "dist-server", "dist", "skills", "enterprise", "LICENSE", "README.md"],
       engines: { node: ">=24" },
-      repository: { type: "git", url: "https://github.com/milind-soni/OpenMausBot.git" },
-      homepage: "https://github.com/milind-soni/OpenMausBot#readme",
+      repository: { type: "git", url: "https://github.com/Quasimurdock/mausbot-server.git" },
+      homepage: "https://github.com/Quasimurdock/mausbot-server#readme",
       keywords: ["openmausbot", "agents", "self-hosted", "server"],
     },
     null,
@@ -80,11 +82,11 @@ writeFileSync(
 Your own team of AI bots, with guided terminal setup. Requires Node 24+.
 
 \`\`\`sh
-npm install -g openmausbot
+npm install -g ${packageName}
 openmausbot
 \`\`\`
 
-Or run \`npx openmausbot\` without a global install. Use the same command next
+Or run \`npx ${packageName}\` without a global install. Use the same command next
 time; \`openmausbot start\` is an alias for the bare command.
 
 First launch: use arrow keys and Enter (numbered choices in plain terminals) to choose
@@ -167,4 +169,4 @@ openmausbot help run       # every verb: doctor, run, wait, send, export, events
 · [Hosting guide](https://github.com/milind-soni/OpenMausBot/blob/main/docs/self-hosting.md)
 `,
 );
-console.log(`npm package assembled at ${out} (openmausbot@${app.version})`);
+console.log(`npm package assembled at ${out} (${packageName}@${app.version})`);

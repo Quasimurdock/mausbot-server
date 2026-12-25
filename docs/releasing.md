@@ -153,7 +153,7 @@ byte-identical desktop asset set.
 
 ## SDK package on npm
 
-`@mausbot/sdk` (`packages/mausbot-sdk`) is released on its own, separately from
+`@quasimurdock/mausbot-sdk` (`packages/mausbot-sdk`) is released on its own, separately from
 the app, by `.github/workflows/mausbot-sdk.yml`. Publishing stays disabled until
 the repository variable `MAUSBOT_SDK_PUBLISH_ENABLED` is set to `true`.
 Enable it only after configuring the protected `npm-sdk` environment and
@@ -187,12 +187,12 @@ with `--tag next`. npm's documentation does not say this, but the registry
 records of new packages show it. So after the hand publish below, `latest` is
 probably 0.2.0-rc.3, and it stays there while CI publishes rc.4, rc.5 and so
 on under `next`. Until a plain version exists, a bare
-`npm install @mausbot/sdk` gets whatever `latest` points at, and
-`npm install @mausbot/sdk@next` gets the newest prerelease. To make the bare
+`npm install @quasimurdock/mausbot-sdk` gets whatever `latest` points at, and
+`npm install @quasimurdock/mausbot-sdk@next` gets the newest prerelease. To make the bare
 install get the newest one, run
-`npm dist-tag add @mausbot/sdk@<version> latest` by hand after each release
+`npm dist-tag add @quasimurdock/mausbot-sdk@<version> latest` by hand after each release
 candidate (it asks for your 2FA code), and check with
-`npm dist-tag ls @mausbot/sdk`. Leaving `latest` on the old version is also a
+`npm dist-tag ls @quasimurdock/mausbot-sdk`. Leaving `latest` on the old version is also a
 choice.
 
 **Why the environment.** npm's trusted publisher matches only the GitHub user,
@@ -248,7 +248,7 @@ Menu names marked *(unverified)* are not quoted in those pages.
    shasum -a 256 -c SHA256SUMS
    npm login
    npm publish ./mausbot-sdk-0.2.0-rc.3.tgz --access public --tag next
-   npm dist-tag ls @mausbot/sdk
+   npm dist-tag ls @quasimurdock/mausbot-sdk
    ```
 
    npm 11 refuses a prerelease without `--tag`. This version has no provenance
@@ -275,7 +275,7 @@ Menu names marked *(unverified)* are not quoted in those pages.
    The same from a terminal with npm 11.15 or later:
 
    ```sh
-   npm trust github @mausbot/sdk --file mausbot-sdk.yml --repo milind-soni/OpenMausBot --env npm-sdk --allow-publish
+   npm trust github @quasimurdock/mausbot-sdk --file mausbot-sdk.yml --repo milind-soni/OpenMausBot --env npm-sdk --allow-publish
    ```
 
 7. **Tag and approve.** On the merged `main` commit that carries rc.4:
@@ -287,13 +287,13 @@ Menu names marked *(unverified)* are not quoted in those pages.
 
    Then open the run under Actions, wait for "publish to npm" to ask for the
    `npm-sdk` deployment, and approve it.
-8. **Verify.** Run `npm dist-tag ls @mausbot/sdk`: `next` should be on
-   0.2.0-rc.4. Run `npm view @mausbot/sdk@0.2.0-rc.4 dist.attestations`: it
+8. **Verify.** Run `npm dist-tag ls @quasimurdock/mausbot-sdk`: `next` should be on
+   0.2.0-rc.4. Run `npm view @quasimurdock/mausbot-sdk@0.2.0-rc.4 dist.attestations`: it
    should print a provenance attestation, and the package page shows its
    provenance *(unverified wording)*.
 9. **Optionally move `latest`.** Run
-   `npm dist-tag add @mausbot/sdk@0.2.0-rc.4 latest`, then
-   `npm dist-tag ls @mausbot/sdk` (see "What `latest` points at" above).
+   `npm dist-tag add @quasimurdock/mausbot-sdk@0.2.0-rc.4 latest`, then
+   `npm dist-tag ls @quasimurdock/mausbot-sdk` (see "What `latest` points at" above).
    Repeat after each release candidate if you want bare installs to follow.
 10. **Close the token door.** Package **Settings** → **Publishing access** →
     **Require two-factor authentication and disallow tokens** → **Update

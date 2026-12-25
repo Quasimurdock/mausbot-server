@@ -48,7 +48,7 @@ npm install https://github.com/milind-soni/OpenMausBot/releases/download/mausbot
 Show your own form with a name, role and approved capabilities. In a private provisioning service, check the operator’s role and choose the tenant and bot ID from your own directory. Keep the workspace admin token on that service.
 
 ```ts
-import { createAdminClient } from "@mausbot/sdk"
+import { createAdminClient } from "@quasimurdock/mausbot-sdk"
 
 const admin = createAdminClient({
   endpoint: process.env.OMB_ADMIN_ENDPOINT!,
@@ -67,7 +67,7 @@ Save the one-time keys separately. Return only display fields to the form. The r
 Follow the [tenant setup guide](https://github.com/milind-soni/OpenMausBot/blob/mausbot-sdk-v0.2.0-rc.3/docs/platform.md) to enable a dedicated bot. Give each independent customer a separate workspace when they need separate operators or storage. Store the installation ID, endpoint and backend token in a private directory keyed by tenant.
 
 ```ts
-import { createTenantRouter, createSessionClient } from "@mausbot/sdk"
+import { createTenantRouter, createSessionClient } from "@quasimurdock/mausbot-sdk"
 
 const route = createTenantRouter(async tenant => directory.get(tenant))
 const backend = await route(identity.tenant)
