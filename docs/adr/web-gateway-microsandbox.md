@@ -2,7 +2,7 @@
 
 - **Status:** accepted, MVP scope (2026-12-25)
 - **Task:** GW-002 of the web gateway plan (D:\proj\_kb\mausbot-vs-openbot-connectivity\web-gateway-microsandbox-task-plan.md)
-- **Code so far:** `companion/src/gateway/` (config, state machine, health), tests in `companion/test/gateway/`
+- **Code so far:** `companion/src/gateway/` (config, state machine, health, provisioning, sandbox provider, single-host reconcile), tests in `companion/test/gateway/`
 
 ## Context
 

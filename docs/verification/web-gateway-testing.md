@@ -6,9 +6,9 @@ the default suite ever trying to start a VM.
 
 | Layer | Needs | Enabled by | Files |
 |---|---|---|---|
-| Unit — config, state machine, metrics, health | Node 24 only | always | `companion/test/gateway/config.test.ts`, `runtime.test.ts`, `health.test.ts` |
+| Unit — config, state machine, metrics, health, desired state and reconcile (GW-405) | Node 24 only | always | `companion/test/gateway/config.test.ts`, `runtime.test.ts`, `health.test.ts`, `reconcile.test.ts` |
 | Integration — a real E2E session to a real host process | Node 24 only (no KVM) | always | `companion/test/gateway/interop.test.ts` |
-| Sandbox — microsandbox, network matrix, container image | Linux + KVM | `OMB_SANDBOX_INTEGRATION=1` | `companion/test/gateway/sandbox/*.test.ts` (added with GW-404) |
+| Sandbox — a real microsandbox runtime (Windows WHP or Linux + KVM) | `msb` installed and its host setup ready | `OMB_SANDBOX_INTEGRATION=1` | `companion/test/gateway/sandbox/*.test.ts` (`reconcile.live.test.ts`, GW-405) |
 
 The default `pnpm test` runs the first two. Nothing in the default suite imports a microsandbox SDK: the provider
 abstraction (GW-403) is what the orchestrator depends on, and its fake is what the unit tests drive.
@@ -28,8 +28,10 @@ node node_modules/oxlint/bin/oxlint --deny-warnings companion/src/gateway compan
 # the whole E2E regression the plan counts (163 tests before the gateway existed)
 node node_modules/vitest/vitest.mjs run companion/test/e2e
 
-# sandbox layer, on a Linux/KVM host only
-OMB_SANDBOX_INTEGRATION=1 node node_modules/vitest/vitest.mjs run companion/test/gateway/sandbox
+# sandbox layer, where the microsandbox runtime is ready (Windows WHP or Linux + KVM).
+# Where `msb` is not on PATH, point OMB_MSB_PATH at it (Windows: C:/Users/<you>/.msb/bin/msb.exe).
+# Images must be fully qualified and already cached: a short name makes msb wait on Docker Hub.
+OMB_SANDBOX_INTEGRATION=1 OMB_MSB_PATH=C:/Users/<you>/.msb/bin/msb.exe node node_modules/vitest/vitest.mjs run companion/test/gateway/sandbox
 ```
 
 ## Fixtures and credentials
@@ -49,7 +51,8 @@ OMB_SANDBOX_INTEGRATION=1 node node_modules/vitest/vitest.mjs run companion/test
 - A unit failure is a logic or contract bug: reproduce with the single file, no environment needed.
 - An integration failure means the gateway and this repository's own E2E implementation disagree: check
   `companion/src/e2e/README.md` §5–§8 before touching the gateway.
-- A sandbox failure may be the environment. Before changing code, check that `/dev/kvm` is usable, that the pinned
+- A sandbox failure may be the environment. Before changing code, check `msb doctor` (Windows WHP or Linux /dev/kvm),
+  that the pinned
   SDK version matches the lock file, and that the probe conditions in
   `docs/verification/microsandbox-probe.md` still hold.
 

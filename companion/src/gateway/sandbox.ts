@@ -91,10 +91,10 @@ export function egressRules(spec: SandboxSpec): string[] {
 export interface FakeSandboxOptions {
   /** Simulated create latency, in ms. 0 resolves on the next tick. */
   readonly createDelayMs?: number;
-  /** Fail every create with this reason. */
-  readonly failCreate?: string;
-  /** Fail every start with this reason. */
-  readonly failStart?: string;
+  /** Fail every create with this reason until `clearFailures()`. */
+  failCreate?: string;
+  /** Fail every start with this reason until `clearFailures()`. */
+  failStart?: string;
   /** Create a sandbox that boots but never publishes its port. */
   readonly omitEdgePort?: boolean;
   /** Called on every await, so a test can advance a fake clock instead of sleeping. */
@@ -176,6 +176,12 @@ export class FakeSandboxProvider implements SandboxProvider {
       entry.state = "failed";
       entry.detail = detail;
     }
+  }
+
+  /** Stops injecting create/start failures, so a test can prove the retry after a backoff then succeeds. */
+  clearFailures(): void {
+    delete this.options.failCreate;
+    delete this.options.failStart;
   }
 
   names(): string[] {
