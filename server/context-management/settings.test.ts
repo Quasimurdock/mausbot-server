@@ -55,6 +55,16 @@ describe("contextSettings", () => {
     expect(contextSettings({ manage: { summaryModel: null } }).summaryModel).toBeNull();
   });
 
+  it("reads a saved notes model separately and treats a damaged one as following the summary model", () => {
+    expect(DEFAULT_CONTEXT_MANAGE.notesModel).toBeNull();
+    expect(contextSettings({ manage: { notesModel: { instanceId: " smec-gateway ", model: " glm-5.3 " } } }).notesModel).toEqual({ instanceId: "smec-gateway", model: "glm-5.3" });
+    expect(contextSettings({ manage: { notesModel: { instanceId: "smec-gateway", model: "" } } }).notesModel).toBeNull();
+    expect(contextSettings({ manage: { notesModel: null } }).notesModel).toBeNull();
+    const both = contextSettings({ manage: { summaryModel: { instanceId: "a", model: "m1" }, notesModel: { instanceId: "b", model: "m2" } } });
+    expect(both.summaryModel).toEqual({ instanceId: "a", model: "m1" });
+    expect(both.notesModel).toEqual({ instanceId: "b", model: "m2" });
+  });
+
   it("falls back to the default for a non-numeric value and rounds integers", () => {
     const odd = contextSettings({ manage: { l2: { keepToolResults: 7.6, minBytes: 123.4 }, thrash: { cooldownMinutes: Number.NaN } } });
     expect(odd.l2.keepToolResults).toBe(8);
@@ -103,6 +113,15 @@ describe("manageContextSettings schema", () => {
     expect(schema.safeParse({ summaryModel: { instanceId: "openrouter" } }).success).toBe(false);
     expect(schema.safeParse({ summaryModel: { instanceId: "openrouter", model: "--print" } }).success).toBe(false);
     expect(schema.safeParse({ summaryModel: { instanceId: "openrouter", model: "m", effort: "high" } }).success).toBe(false);
+  });
+
+  it("accepts a notes model and rejects a half-filled or malformed one", () => {
+    expect(schema.safeParse({ notesModel: { instanceId: "smec-gateway", model: "GLM-5.3-SE" } }).success).toBe(true);
+    expect(schema.safeParse({ notesModel: null }).success).toBe(true);
+    expect(schema.safeParse({ notesModel: { instanceId: "smec-gateway", model: "" } }).success).toBe(false);
+    expect(schema.safeParse({ notesModel: { model: "GLM-5.3-SE" } }).success).toBe(false);
+    expect(schema.safeParse({ notesModel: { instanceId: "smec-gateway", model: "m", effort: "high" } }).success).toBe(false);
+    expect(schema.safeParse({ summaryModel: { instanceId: "smec-gateway", model: "GLM-5.3-SE" }, notesModel: { instanceId: "smec-gateway", model: "qwen3.8-flash" } }).success).toBe(true);
   });
 
   it("allows pin.startFraction at 0 and the boundaries", () => {

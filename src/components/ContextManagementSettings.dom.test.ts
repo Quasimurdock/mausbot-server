@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { setLocale } from "@/lib/i18n";
 import type { InstanceInfo } from "@/state/store";
 
-type Manage = { enabled?: boolean; summaryModel?: { instanceId: string; model: string } | null };
+type Manage = { enabled?: boolean; summaryModel?: { instanceId: string; model: string } | null; notesModel?: { instanceId: string; model: string } | null };
 const fixture = vi.hoisted(() => ({
   state: { instances: [] as InstanceInfo[], bots: [], config: {} as { context?: { manage?: Manage; compactAt?: number | null } } },
   patches: [] as unknown[],
@@ -63,6 +63,13 @@ const show = async (manage?: Manage, instances: InstanceInfo[] = [engine(), clau
 const toggle = () => container.querySelector<HTMLButtonElement>("#context-management-enabled")!;
 const select = () => container.querySelector<HTMLSelectElement>("select[data-select-native]")!;
 const status = () => container.querySelector<HTMLElement>("[data-context-summary-status]");
+const notesSelect = () => [...container.querySelectorAll<HTMLSelectElement>("select[data-select-native]")].at(-1)!;
+const notesStatus = () => container.querySelector<HTMLElement>("[data-context-notes-status]");
+const changeNotes = async (value: string) => {
+  const el = notesSelect();
+  el.value = value;
+  await act(async () => { el.dispatchEvent(new Event("change", { bubbles: true })); });
+};
 const change = async (value: string) => {
   const el = select();
   el.value = value;
@@ -116,5 +123,34 @@ describe("ContextManagementSettings", () => {
   it("leaves engines that are off or have no text call out of the list", async () => {
     await show(undefined, [engine(), claude, engine({ instanceId: "codex", displayName: "Codex", capabilities: { backgroundText: false } }), engine({ instanceId: "pinned", displayName: "Pinned", policy: { organizationName: "Org", reason: "managed" } })]);
     expect([...select().querySelectorAll("optgroup")].map((group) => group.getAttribute("label"))).toEqual(["smec-gateway", "Claude"]);
+  });
+
+ it("follows the summary model for session notes by default and names it", async () => {
+    await show({ enabled: true, summaryModel: { instanceId: "smec-gateway", model: "glm-5.3" } });
+    expect(notesSelect().value).toBe("");
+    expect([...notesSelect().querySelectorAll("option")].map((option) => option.textContent)).toEqual(["Same as summary model (GLM 5.3)", "qwen3.8-flash", "GLM 5.3"]);
+    expect(notesStatus()).toBeNull();
+    await show({ enabled: true, summaryModel: null });
+    expect(notesSelect().querySelector("option")!.textContent).toBe("Same as summary model (qwen3.8-flash when unset)");
+  });
+
+  it("offers only gateway engines for notes and saves its own model", async () => {
+    await show({ enabled: true, summaryModel: { instanceId: "smec-gateway", model: "glm-5.3" } }, [engine(), claude]);
+    expect([...notesSelect().querySelectorAll("optgroup")].map((group) => group.getAttribute("label"))).toEqual(["smec-gateway"]);
+    await changeNotes(`smec-gateway\u0001glm-5.3`);
+    expect(fixture.patches).toEqual([{ context: { manage: { notesModel: { instanceId: "smec-gateway", model: "glm-5.3" } } } }]);
+    expect(notesSelect().value).toBe(`smec-gateway\u0001glm-5.3`);
+    expect(notesStatus()!.getAttribute("data-context-notes-status")).toBe("ready");
+    expect(notesStatus()!.textContent).toBe("Ready");
+    await changeNotes("");
+    expect(fixture.patches.at(-1)).toEqual({ context: { manage: { notesModel: null } } });
+    expect(notesStatus()).toBeNull();
+  });
+
+  it("warns when a saved notes model points at an engine that cannot write notes", async () => {
+    await show({ enabled: true, notesModel: { instanceId: "claude", model: "m" } }, [engine(), claude]);
+    expect(notesStatus()!.getAttribute("data-context-notes-status")).toBe("warning");
+    expect(notesStatus()!.textContent).toBe("Session notes need an OpenAI-compatible gateway engine");
+    expect(notesSelect().value).toBe(`claude\u0001m`);
   });
 });

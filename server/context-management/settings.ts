@@ -13,6 +13,7 @@ export interface ContextManageConfig {
   pin?: { startFraction?: number; maxChars?: number };
   thrash?: { cooldownMinutes?: number };
   summaryModel?: { instanceId: string; model: string } | null;
+  notesModel?: { instanceId: string; model: string } | null;
 }
 
 export const DEFAULT_CONTEXT_MANAGE: ContextManageSettings = {
@@ -23,6 +24,7 @@ export const DEFAULT_CONTEXT_MANAGE: ContextManageSettings = {
   pin: { startFraction: 0.4, maxChars: 400 },
   thrash: { cooldownMinutes: 10 },
   summaryModel: null,
+  notesModel: null,
 };
 
 const clamp = (value: unknown, fallback: number, min: number, max: number): number =>
@@ -48,12 +50,13 @@ export function contextSettings(context: { manage?: ContextManageConfig } | null
       maxChars: Math.round(clamp(manage.pin?.maxChars, 400, 50, 2_000)),
     },
     thrash: { cooldownMinutes: clamp(manage.thrash?.cooldownMinutes, 10, 1, 120) },
-    summaryModel: summaryModelOf(manage.summaryModel),
+    summaryModel: modelSelectionOf(manage.summaryModel),
+    notesModel: modelSelectionOf(manage.notesModel),
   };
 }
 
-/** A saved summary model only counts when both parts are named; a damaged entry reads as following the bot. */
-function summaryModelOf(value: unknown): { instanceId: string; model: string } | null {
+/** A saved helper model only counts when both parts are named; a damaged entry reads as the default. */
+function modelSelectionOf(value: unknown): { instanceId: string; model: string } | null {
   if (!value || typeof value !== "object" || Array.isArray(value)) return null;
   const record = value as { instanceId?: unknown; model?: unknown };
   const instanceId = typeof record.instanceId === "string" ? record.instanceId.trim() : "";
@@ -129,6 +132,11 @@ export const manageContextSettings = {
     thrash: z.object({ cooldownMinutes: z.number().min(1).max(120).optional() }).strict().optional(),
     /** The engine and model that write compaction summaries; null or absent follows each bot's own model. */
     summaryModel: z.object({
+      instanceId: z.string().trim().min(1).max(200),
+      model: z.string().trim().min(1).max(500).regex(/^[A-Za-z0-9][\x21-\x7e]*$/),
+    }).strict().nullable().optional(),
+    /** The OpenAI-compatible engine and model that write the background session notes; null follows `summaryModel`. */
+    notesModel: z.object({
       instanceId: z.string().trim().min(1).max(200),
       model: z.string().trim().min(1).max(500).regex(/^[A-Za-z0-9][\x21-\x7e]*$/),
     }).strict().nullable().optional(),

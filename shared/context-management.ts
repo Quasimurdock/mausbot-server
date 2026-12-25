@@ -48,6 +48,8 @@ export interface ContextManageSettings {
   thrash: { cooldownMinutes: number };
   /** Where compaction summaries are written; null follows the bot's own model. */
   summaryModel: { instanceId: string; model: string } | null;
+  /** Where the background session notes (maintain.mjs) are written; null follows `summaryModel`. */
+  notesModel: { instanceId: string; model: string } | null;
 }
 
 export interface ContextWindowState {
