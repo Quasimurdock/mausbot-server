@@ -80,20 +80,20 @@ const AGREED_WRITE_SCOPES = new Set(["actions", "contents", "packages", "pull-re
  * Jobs that need more than three scopes at once, and why. `contributor-assistant/github-action` writes the CLA
  * signatures branch, comments on the pull request, sets its status and reruns the action, so its one job holds four.
  */
-const AGREED_BROAD_JOBS = new Set(["contributors.yml:cla"]);
+const AGREED_BROAD_JOBS = new Set<string>([]); // Fork: upstream CLA workflow removed.
 
 /**
  * The jobs that may hold `id-token: write`, which is the token that proves a build to npm without a stored one.
  * Each package npm trusts has one job that publishes it (the app, and the SDK), so only those hold it.
  */
-const APPROVED_OIDC_JOBS = new Set(["npm-package.yml:publish-npm", "mausbot-sdk.yml:publish"]);
+const APPROVED_OIDC_JOBS = new Set(["npm-package.yml:publish-npm"]); // Fork: SDK workflow removed.
 
 /**
  * OIDC jobs that must also wait on a GitHub environment. npm's trusted publisher matches the workflow file and the
  * environment, not the ref, so the environment (limited to release tags, approved by the owner) is what keeps a copy of
  * the workflow on a branch from publishing.
  */
-const OIDC_ENVIRONMENTS: Record<string, string> = { "mausbot-sdk.yml:publish": "npm-sdk" };
+const OIDC_ENVIRONMENTS: Record<string, string> = {}; // Fork: SDK workflow removed.
 
 /** What a scope lets a job do, so a grant can be matched against the step that uses it. Only scopes whose use is
  * visible in the step's own text can be checked; the rest are left to the agreed list above. The publishing patterns
