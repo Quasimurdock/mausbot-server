@@ -371,6 +371,11 @@ sent mentions, multiline scrolling and responsive wrapping in real chat views.
 The [Group and Goal Local VM recipe](group-local-vm.md) checks per-speaker
 desktop routing, cancellation, and computer authority cleanup.
 
+The [web gateway tests](web-gateway-testing.md) say which layer of the per-identity web gateway runs on a
+laptop and which needs a Linux host with KVM, with the commands for each and the fixtures they use.
+The [microsandbox probe](microsandbox-probe.md) is the gate before any sandbox code runs: it records that it
+has not been run on a Linux/KVM host yet, and lists the five conditions it must pass.
+
 ## Evidence
 
 The [Gemini speech fixture](gemini-speech.md) checks write-only credentials,

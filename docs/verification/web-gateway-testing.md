@@ -1,0 +1,60 @@
+# Web gateway tests: what runs where (GW-004)
+
+The gateway has three layers of test, and the boundaries between them are deliberate: a laptop with no KVM must be
+able to run everything that does not need a sandbox, and CI must be able to prove the sandbox part on Linux without
+the default suite ever trying to start a VM.
+
+| Layer | Needs | Enabled by | Files |
+|---|---|---|---|
+| Unit — config, state machine, metrics, health | Node 24 only | always | `companion/test/gateway/config.test.ts`, `runtime.test.ts`, `health.test.ts` |
+| Integration — a real E2E session to a real host process | Node 24 only (no KVM) | always | `companion/test/gateway/interop.test.ts` |
+| Sandbox — microsandbox, network matrix, container image | Linux + KVM | `OMB_SANDBOX_INTEGRATION=1` | `companion/test/gateway/sandbox/*.test.ts` (added with GW-404) |
+
+The default `pnpm test` runs the first two. Nothing in the default suite imports a microsandbox SDK: the provider
+abstraction (GW-403) is what the orchestrator depends on, and its fake is what the unit tests drive.
+
+## Commands
+
+```sh
+# the gateway's own tests
+node node_modules/vitest/vitest.mjs run companion/test/gateway
+
+# typecheck the gateway sources the way the companion build does
+node node_modules/typescript/bin/tsc -p tsconfig.companion.build.json --noEmit
+
+# lint the new files
+node node_modules/oxlint/bin/oxlint --deny-warnings companion/src/gateway companion/test/gateway
+
+# the whole E2E regression the plan counts (163 tests before the gateway existed)
+node node_modules/vitest/vitest.mjs run companion/test/e2e
+
+# sandbox layer, on a Linux/KVM host only
+OMB_SANDBOX_INTEGRATION=1 node node_modules/vitest/vitest.mjs run companion/test/gateway/sandbox
+```
+
+## Fixtures and credentials
+
+- The host side is `companion/src/e2e/interop-server.ts`, started by the test in a child process with `--port 0`. It
+  prints one JSON line with its URLs, transport public key and the **vector** device token.
+- The gateway's psk in these tests is derived from that vector token (`psk(credentialHash(token), keyId(T.pub))`).
+  It is a test credential from `companion/src/e2e/vectors/v1.json`, not a real device token, and it never leaves the
+  process.
+- No test reads or writes a real OpenMausBot data directory, `devices.json`, or a bundled bundle file. The sandbox
+  layer may only point at a throwaway fixture host.
+- Every fixture the test starts is killed in `afterEach`/`afterAll` (`SIGTERM`); the interop server exits on its own
+  when its stdin closes (`--exit-with-stdin`).
+
+## What a failure means
+
+- A unit failure is a logic or contract bug: reproduce with the single file, no environment needed.
+- An integration failure means the gateway and this repository's own E2E implementation disagree: check
+  `companion/src/e2e/README.md` §5–§8 before touching the gateway.
+- A sandbox failure may be the environment. Before changing code, check that `/dev/kvm` is usable, that the pinned
+  SDK version matches the lock file, and that the probe conditions in
+  `docs/verification/microsandbox-probe.md` still hold.
+
+## Not covered here
+
+`docs/verification/web-gateway-mvp.md` (GW-406) is the end-to-end acceptance: two identities, two sandboxes, one
+revoked, one restarted. Nothing in this file substitutes for it, and no run of these tests proves a production
+deployment.
