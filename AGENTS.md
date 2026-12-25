@@ -27,3 +27,7 @@ name, a type, an extracted function, one shared helper. A rule ("never X",
 rule that guards correctness; fix the code.
 
 More specific `AGENTS.md` files override this note within their directories.
+
+## Commit messages
+
+Write commit messages in English (subject and body), whatever language the conversation uses.
