@@ -406,3 +406,45 @@ phone. `{"consume":{"stream":1,"bytes":N}}` reports N bytes consumed. `{"in":{"h
 frame; `"fill": 0` instead of `payload` means `length` zero bytes. With `"accept":"immediate"` the computer accepts each
 stream as it opens; with `"never"` it doesn't. The expectation is either `errorAt` (the index of the step that must be
 refused) or `sent` (every frame the mux sent, in order).
+
+## Carrier upgrade: WebRTC DataChannel underneath the session (v1, optional)
+
+Pairing, device tokens, the Noise handshake and yamux stay exactly as above. A Wi-Fi or Tailscale session may additionally
+move its records onto a WebRTC DataChannel once both ends have one open. Relay sessions never do. Nothing above the
+session (HTTP over yamux streams) knows which carrier it is on.
+
+**Control records.** After the handshake, a plaintext whose first byte is `0x02` is a carrier signal (JSON, at most 16 KiB);
+yamux frames start with `0x00`. Signals are sealed as ordinary Noise records, so they ride the same authenticated,
+encrypted WebSocket as the first carrier and are bound to the session's nonce order.
+
+| Signal | Direction | Meaning |
+|---|---|---|
+| `webrtc.offer {sdp}` | phone → computer | Offer SDP reduced to private host candidates. |
+| `webrtc.answer {sdp}` | computer → phone | Answer SDP, same reduction. |
+| `webrtc.candidate {candidate, mid}` | both | One trickled ICE candidate; only private host candidates are sent and accepted. |
+| `webrtc.ready` | computer → phone | The computer's side of the channel reports open. |
+| `webrtc.switch` | phone → computer | Last phone record on the WebSocket. |
+| `webrtc.switched` | computer → phone | Last computer record on the WebSocket. |
+| `webrtc.cancel` | phone → computer | Abandon a negotiation that has not switched; the session stays on the WebSocket. |
+| `webrtc.reject {reason}` | computer → phone | No implementation (`unavailable`) or negotiation failed. Phone stays on the WebSocket. |
+
+**Barrier.** Records are a strictly ordered, nonce-numbered stream; both ends must change carrier at the same point.
+The phone waits until its channel is open AND it has seen `webrtc.ready`. It then sends `webrtc.switch` on the WebSocket
+and immediately writes further records on the DataChannel. The computer reads WebSocket records up to `webrtc.switch`
+(all phone records are then in), writes `webrtc.switched` on the WebSocket, then reads and writes on the DataChannel.
+Records that overtake the marker on the other path are buffered until the marker arrives. A DataChannel that never opens
+changes nothing.
+
+**Policy.** ICE servers are empty: no STUN, no TURN. Only private host candidates leave or enter a peer: RFC 1918,
+Tailscale's 100.64/10 and fd7a:…, ULA, link-local, loopback. SDP is filtered in both directions and candidates are checked
+individually. Public server-reflexive candidates are dropped even if an implementation gathered them.
+
+**Failure.** If the channel closes after the switch, the session ends like a WebSocket close does (code 1006) and the phone
+reconnects by the existing rules. ICE restart on a live DataChannel is not implemented in v1.
+
+**Implementations.** `signal.ts` codec, `webrtc-carrier.ts` state machines and platform-neutral `CarrierPeer` /
+`CarrierChannel` interfaces, `webrtc-ndc.ts` node-datachannel adapter (preferred; libdatachannel, native), `webrtc-werift.ts`
+werift adapter (pure-JavaScript fallback) plus the private-address helpers. The Node sidecar loads them lazily on the
+first offer and still runs alone without them: `cd companion && npm install node-datachannel werift --no-save`. Native
+phone apps map their WebRTC SDK to the same signals and `RecordTransport` shape. Interop: `interop-server.ts /v1/e2e`
+answers offers and logs `carrier <phase>` on stderr; `companion/test/e2e/webrtc.test.ts` drives a real switch.

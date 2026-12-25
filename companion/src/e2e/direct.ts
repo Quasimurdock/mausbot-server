@@ -31,7 +31,7 @@ export function handleDirectUpgrade(req: IncomingMessage, socket: Duplex, head: 
     const session = registry.accept(connection, TRANSPORT_DIRECT, route, (context) => origin.connect(context));
     return {
       message: (data, binary) => session?.receive(data, binary),
-      close: (code) => session?.transportClosed(code),
+      close: (code) => session?.transportClosed(code, connection),
     };
   });
 }

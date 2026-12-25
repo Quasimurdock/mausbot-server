@@ -103,7 +103,7 @@ export function dial(options: DialOptions): Promise<E2ESession<never>> {
     };
     socket.onclose = (event: CloseEvent) => {
       clearTimeout(timer);
-      if (session) session.transportClosed(event.code);
+      if (session) session.transportClosed(event.code, transport);
       else reject(new SessionClosed(event.code));
     };
     socket.onerror = () => {};

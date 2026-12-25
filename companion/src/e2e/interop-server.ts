@@ -26,6 +26,7 @@ import { b64u, credentialHash, keyId, psk } from "./credentials.ts";
 import { generateKeyPair, keyPairFromPrivate, MAX_RECORD_BYTES, TAG_BYTES, TRANSPORT_DIRECT, TRANSPORT_RELAY, type TransportByte } from "./noise.ts";
 import { E2ESession } from "./session.ts";
 import { acceptWebSocket } from "./ws-server.ts";
+import { acceptWebRtcOnComputer } from "./webrtc-carrier.ts";
 
 const vectors = JSON.parse(readFileSync(new URL("./vectors/v1.json", import.meta.url), "utf8")) as {
   inputs: { transportPrivate: string; deviceToken: string; pairingToken: string };
@@ -179,9 +180,10 @@ server.on("upgrade", (req: IncomingMessage, socket: Duplex, head: Buffer) => {
       },
       pingIntervalMs,
     });
+    if (route === TRANSPORT_DIRECT) acceptWebRtcOnComputer(session, { onPhase: (phase) => console.error(`carrier ${phase}`), onError: (error) => console.error("carrier error", error) });
     return {
       message: (data, binary) => session?.receive(data, binary),
-      close: (code) => session?.transportClosed(code),
+      close: (code) => session?.transportClosed(code, connection),
     };
   });
 });

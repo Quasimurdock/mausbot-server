@@ -142,7 +142,9 @@ let stopping = false;
 
 const devices = new DeviceRegistry();
 const mdns = new MdnsResponder();
-const e2e = new E2ERegistry(devices);
+// Carrier offers are answered with the optional WebRTC implementation when one is installed (webrtc-werift.ts);
+// without it the computer rejects the offer and the phone simply stays on the WebSocket.
+const e2e = new E2ERegistry(devices, {});
 let relay: RelayClient | null = null;
 const relayBaseUrl = relayBaseUrlOverride(process.env.OMB_COMPANION_RELAY_URL);
 

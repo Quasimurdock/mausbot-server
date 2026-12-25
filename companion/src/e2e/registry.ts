@@ -4,8 +4,9 @@ import type { Duplex } from "node:stream";
 
 import { admission, admissionHash, credentialHash, credentialHashFromHex, keyId, psk } from "./credentials.ts";
 import { descriptorFor, type E2EDescriptor } from "./descriptor.ts";
-import { CLOSE, TRANSPORT_RELAY, type KeyPair, type PskCandidate, type TransportByte } from "./noise.ts";
+import { CLOSE, TRANSPORT_DIRECT, TRANSPORT_RELAY, type KeyPair, type PskCandidate, type TransportByte } from "./noise.ts";
 import { E2ESession, type RecordTransport } from "./session.ts";
+import { acceptWebRtcOnComputer, type CarrierOptions } from "./webrtc-carrier.ts";
 
 export type LiveRoute = "wifi" | "tailscale" | "relay";
 /** A pairing peer carries the admission value its window had, so a relay session stays admitted after pairing. */
@@ -50,6 +51,8 @@ export const MAX_PENDING_HANDSHAKES = 16;
 
 export class E2ERegistry {
   readonly #devices: E2EDevices;
+  /** Present when this computer answers carrier offers (DataChannel underneath the session). */
+  readonly #carriers: CarrierOptions | null;
   readonly #live = new Set<Live>();
   #key: KeyPair | null = null;
   #relay: RelayIdentity | null = null;
@@ -59,8 +62,9 @@ export class E2ERegistry {
    * reaches the phone before the relay closes it. */
   readonly #held = new Map<string, number>();
 
-  constructor(devices: E2EDevices) {
+  constructor(devices: E2EDevices, carriers: CarrierOptions | null = null) {
     this.#devices = devices;
+    this.#carriers = carriers;
   }
 
   /** The admission set may have changed for a reason the device registry doesn't see. */
@@ -184,6 +188,9 @@ export class E2ERegistry {
         void live.session.closed.then(() => clearTimeout(timer));
       },
     });
+    // A Wi-Fi / Tailscale session may move onto a WebRTC DataChannel; the offer comes from the phone, inside the
+    // encryption (signal.ts). Relay sessions never do: their carrier is whatever the relay passes through.
+    if (this.#carriers && transportByte === TRANSPORT_DIRECT) acceptWebRtcOnComputer(live.session, this.#carriers);
     let counted = true;
     const settle = () => {
       if (!counted) return;

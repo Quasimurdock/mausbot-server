@@ -20,6 +20,7 @@ import {
 } from "./noise.ts";
 import { b64u } from "./credentials.ts";
 import { decodeFrame, encodeFrame, GO_AWAY, Mux, PING_INTERVAL_MS, PING_TIMEOUT_MS, YamuxError, type Frame, type Role } from "./yamux.ts";
+import { decodeSignal, encodeSignal, SIGNAL_VERSION, type SignalMessage } from "./signal.ts";
 
 /** A sender stops writing records while the socket holds more than this. */
 export const SEND_BUFFER_HIGH = 1024 * 1024;
@@ -148,7 +149,10 @@ type State = "handshake" | "open" | "closed";
 
 export class E2ESession<Id> {
   readonly role: Role;
-  readonly #transport: RecordTransport;
+  #transport: RecordTransport;
+  /** Carriers left behind by rebind(); closed with the session. */
+  readonly #retired: RecordTransport[] = [];
+  #signalHandler: ((message: SignalMessage) => void) | null = null;
   readonly #streams = new Map<number, MuxStream>();
   readonly #timers: Required<Timers>;
   #state: State = "handshake";
@@ -284,6 +288,12 @@ export class E2ESession<Id> {
     } catch {
       return this.close(CLOSE.protocol);
     }
+    // A control record goes to the carrier layer, never to yamux (whose version byte is 0x00).
+    if (plaintext[0] === SIGNAL_VERSION) {
+      const signal = decodeSignal(plaintext);
+      if (!signal || !this.#signalHandler) return this.close(CLOSE.protocol);
+      return this.#signalHandler(signal);
+    }
     try {
       (this.#mux as Mux).receive(decodeFrame(plaintext));
     } catch (error) {
@@ -314,14 +324,58 @@ export class E2ESession<Id> {
     this.close(CLOSE.normal);
   }
 
+  /** The carrier layer hears the control records sealed inside the session. */
+  onSignal(handler: ((message: SignalMessage) => void) | null): void {
+    this.#signalHandler = handler;
+  }
+
+  /** Seals one control message onto the active carrier. False when the session is not open. */
+  sendSignal(message: SignalMessage): boolean {
+    if (this.#state !== "open" || !this.#keys) return false;
+    let record: Buffer;
+    try {
+      record = this.#keys.send.seal(encodeSignal(message));
+    } catch (error) {
+      if (error instanceof NoiseError) {
+        this.close(CLOSE.normal);
+        return false;
+      }
+      throw error;
+    }
+    this.#transport.send(record);
+    if (this.#keys.send.nonce >= NONCE_LIMIT - 1024) queueMicrotask(() => this.close(CLOSE.normal));
+    return true;
+  }
+
+  /** Moves the rest of the session onto another carrier without a new handshake. Records keep their nonce counter,
+   * so the peer must move at the same point: the carrier layer's switch barrier guarantees that. */
+  rebind(transport: RecordTransport): void {
+    if (this.#state === "closed") {
+      transport.close(CLOSE.normal);
+      return;
+    }
+    if (transport === this.#transport) return;
+    this.#retired.push(this.#transport);
+    this.#transport = transport;
+    if (this.#drainWaiters.length > 0) {
+      this.#transport.onceDrained(() => {
+        const waiters = this.#drainWaiters;
+        this.#drainWaiters = [];
+        for (const waiter of waiters) waiter();
+      });
+    }
+  }
+
   close(code: number, reason?: string): void {
     if (this.#state === "closed") return;
     this.#transport.close(code, reason);
+    for (const retired of this.#retired.splice(0)) retired.close(code, reason);
     this.#end(code);
   }
 
-  /** The transport closed under us. */
-  transportClosed(code: number): void {
+  /** A carrier closed under us. One this session already left behind has no effect. */
+  transportClosed(code: number, carrier?: RecordTransport): void {
+    if (carrier && carrier !== this.#transport) return;
     this.#end(code);
   }
 
