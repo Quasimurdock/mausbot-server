@@ -1,10 +1,13 @@
 // One web identity's gateway configuration: the enrollment bundle the control plane injected, plus the ports the
 // edge and the health server listen on. Everything is validated before the gateway dials anything, and no message
 // this file produces ever contains a secret value: a bad bundle names the field, never what was in it.
+import { createPublicKey } from "node:crypto";
 import { fromB64u, keyId, b64u } from "../e2e/credentials.ts";
+import { ASYMMETRIC_JWS_ALGORITHMS, MAX_ISSUER_CHARS, MAX_TENANT_CHARS, type BrowserAuthAlgorithm } from "./browser-auth.ts";
 
 export const GATEWAY_VERSION = "0.1.0";
 export const DEFAULT_APP = `web-gateway/${GATEWAY_VERSION}`;
+export const DEFAULT_COOKIE_NAME = "omb_gw";
 
 /** Stable codes: the entrypoint exits with the code as its message prefix, and tests assert on it. */
 export const CONFIG_ERROR = {
@@ -37,6 +40,17 @@ export interface GatewaySecrets {
   readonly psk: Uint8Array;
 }
 
+/** How the edge verifies browser credentials: the control plane's signing key and the claims it must match. */
+export interface GatewayAuthConfig {
+  readonly issuer: string | readonly string[];
+  readonly publicKey: string;
+  readonly tenant?: string;
+  readonly cookieName: string;
+  readonly clockTolerance?: number;
+  readonly maxTokenAge?: number;
+  readonly algorithms?: readonly BrowserAuthAlgorithm[];
+}
+
 export interface GatewayConfig {
   readonly identityId: string;
   readonly deviceId: string;
@@ -49,6 +63,8 @@ export interface GatewayConfig {
   readonly health: GatewayEndpoint;
   /** Ask the host for a WebRTC DataChannel once the session is open. Off by default. */
   readonly carrier: boolean;
+  /** Browser auth for the edge. Absent in bundles from before GW-204; the edge then refuses every request. */
+  readonly auth?: GatewayAuthConfig;
   readonly secrets: GatewaySecrets;
 }
 
@@ -56,13 +72,26 @@ const IDENTITY = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 const APP = /^[A-Za-z0-9][A-Za-z0-9._+/-]{0,39}$/;
 // Bind addresses only: a name, an IPv4 literal, or an IPv6 literal without brackets (what listen() takes).
 const HOST = /^[A-Za-z0-9.:%_-]{1,253}$/;
+const COOKIE_NAME = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]{1,64}$/;
+const PEM_PUBLIC_KEY = /^-----BEGIN (?:RSA )?PUBLIC KEY-----[\s\S]+-----END (?:RSA )?PUBLIC KEY-----\s*$/;
 const REMOTE_STATIC_BYTES = 65;
 const PSK_BYTES = 32;
+const MAX_PUBLIC_KEY_CHARS = 16_384;
+const MAX_ISSUERS = 8;
+const ALGORITHM_SET: ReadonlySet<string> = new Set(ASYMMETRIC_JWS_ALGORITHMS);
 
 type Raw = Record<string, unknown>;
 
 const isObject = (value: unknown): value is Raw =>
   typeof value === "object" && value !== null && !Array.isArray(value);
+
+function hasControl(value: string): boolean {
+  for (let index = 0; index < value.length; index += 1) {
+    const code = value.charCodeAt(index);
+    if (code < 0x20 || code === 0x7f) return true;
+  }
+  return false;
+}
 
 function field(source: Raw, name: string): unknown {
   return source[name];
@@ -116,6 +145,97 @@ function hostUrl(raw: Raw): string {
   return url.toString();
 }
 
+function authIssuer(source: Raw): string | readonly string[] {
+  const value = field(source, "issuer");
+  const single = typeof value === "string";
+  const list = single ? [value] : Array.isArray(value) ? value : [];
+  if (list.length === 0) throw new ConfigError(CONFIG_ERROR.field, "auth.issuer", "is missing");
+  if (list.length > MAX_ISSUERS) throw new ConfigError(CONFIG_ERROR.field, "auth.issuer", `has more than ${MAX_ISSUERS} entries`);
+  const issuers: string[] = [];
+  for (const entry of list) {
+    if (typeof entry !== "string" || entry.trim().length === 0 || entry.length > MAX_ISSUER_CHARS || hasControl(entry)) {
+      throw new ConfigError(CONFIG_ERROR.field, "auth.issuer", "is not a valid issuer");
+    }
+    if (!issuers.includes(entry)) issuers.push(entry);
+  }
+  return single ? issuers[0] : Object.freeze(issuers);
+}
+
+function authPublicKey(source: Raw): string {
+  const value = field(source, "publicKey");
+  if (typeof value !== "string" || value.length === 0) throw new ConfigError(CONFIG_ERROR.field, "auth.publicKey", "is missing");
+  if (value.length > MAX_PUBLIC_KEY_CHARS) throw new ConfigError(CONFIG_ERROR.field, "auth.publicKey", "is too long");
+  if (!PEM_PUBLIC_KEY.test(value)) throw new ConfigError(CONFIG_ERROR.field, "auth.publicKey", "is not a PEM public key");
+  try {
+    if (createPublicKey(value).type !== "public") throw new Error("not public");
+  } catch {
+    throw new ConfigError(CONFIG_ERROR.field, "auth.publicKey", "is not a PEM public key");
+  }
+  return value;
+}
+
+function authOptionalText(source: Raw, name: string, max: number): string | undefined {
+  const value = field(source, name);
+  if (value === undefined || value === null) return undefined;
+  if (typeof value !== "string" || value.trim().length === 0 || value.length > max || hasControl(value)) {
+    throw new ConfigError(CONFIG_ERROR.field, `auth.${name}`, "is not a valid string");
+  }
+  return value;
+}
+
+function authOptionalNumber(source: Raw, name: string, allowed: (value: number) => boolean, detail: string): number | undefined {
+  const value = field(source, name);
+  if (value === undefined || value === null) return undefined;
+  const parsed = typeof value === "number" ? value : typeof value === "string" && value.trim().length > 0 ? Number(value) : Number.NaN;
+  if (!Number.isFinite(parsed) || !allowed(parsed)) throw new ConfigError(CONFIG_ERROR.field, `auth.${name}`, detail);
+  return parsed;
+}
+
+function authAlgorithms(source: Raw): readonly BrowserAuthAlgorithm[] | undefined {
+  const value = field(source, "algorithms");
+  if (value === undefined || value === null) return undefined;
+  if (!Array.isArray(value) || value.length === 0) {
+    throw new ConfigError(CONFIG_ERROR.field, "auth.algorithms", "must be a non-empty array of asymmetric JWS algorithms");
+  }
+  const algorithms: BrowserAuthAlgorithm[] = [];
+  for (const entry of value) {
+    if (typeof entry !== "string" || !ALGORITHM_SET.has(entry)) {
+      throw new ConfigError(CONFIG_ERROR.field, "auth.algorithms", "contains an unsupported algorithm");
+    }
+    const algorithm = entry as BrowserAuthAlgorithm;
+    if (!algorithms.includes(algorithm)) algorithms.push(algorithm);
+  }
+  return Object.freeze(algorithms);
+}
+
+function authConfig(raw: Raw): GatewayAuthConfig | undefined {
+  const value = field(raw, "auth");
+  if (value === undefined || value === null) return undefined;
+  if (!isObject(value)) throw new ConfigError(CONFIG_ERROR.field, "auth", "is not an object");
+  const tenant = authOptionalText(value, "tenant", MAX_TENANT_CHARS);
+  const cookieNameValue = field(value, "cookieName");
+  let cookieName = DEFAULT_COOKIE_NAME;
+  if (cookieNameValue !== undefined && cookieNameValue !== null) {
+    if (typeof cookieNameValue !== "string" || !COOKIE_NAME.test(cookieNameValue)) {
+      throw new ConfigError(CONFIG_ERROR.field, "auth.cookieName", "is not a valid cookie name");
+    }
+    cookieName = cookieNameValue;
+  }
+  const clockTolerance = authOptionalNumber(value, "clockTolerance", (seconds) => seconds >= 0, "is not a non-negative number of seconds");
+  const maxTokenAge = authOptionalNumber(value, "maxTokenAge", (seconds) => seconds > 0, "is not a positive number of seconds");
+  const algorithms = authAlgorithms(value);
+  const auth: GatewayAuthConfig = {
+    issuer: authIssuer(value),
+    publicKey: authPublicKey(value),
+    cookieName,
+    ...(tenant !== undefined ? { tenant } : {}),
+    ...(clockTolerance !== undefined ? { clockTolerance } : {}),
+    ...(maxTokenAge !== undefined ? { maxTokenAge } : {}),
+    ...(algorithms !== undefined ? { algorithms } : {}),
+  };
+  return auth;
+}
+
 /** Validates one enrollment bundle (or the same fields written out by hand) and returns the immutable config. */
 export function parseConfig(raw: unknown): GatewayConfig {
   if (!isObject(raw)) throw new ConfigError(CONFIG_ERROR.json, "root", "is not an object");
@@ -125,6 +245,7 @@ export function parseConfig(raw: unknown): GatewayConfig {
   if (remoteStatic[0] !== 0x04) throw new ConfigError(CONFIG_ERROR.field, "remoteStatic", "is not an uncompressed P-256 point");
   const carrierValue = field(raw, "carrier");
   if (carrierValue !== undefined && typeof carrierValue !== "boolean") throw new ConfigError(CONFIG_ERROR.field, "carrier", "is not a boolean");
+  const auth = authConfig(raw);
   const config: GatewayConfig = {
     identityId: text(raw, "identityId", IDENTITY),
     deviceId: text(raw, "deviceId", IDENTITY),
@@ -133,6 +254,7 @@ export function parseConfig(raw: unknown): GatewayConfig {
     edge: endpoint(raw, "edge", { host: "0.0.0.0", port: 8080 }),
     health: endpoint(raw, "health", { host: "127.0.0.1", port: 8090 }),
     carrier: carrierValue === true,
+    ...(auth !== undefined ? { auth } : {}),
     secrets: { remoteStatic, psk: bytes(raw, "psk", PSK_BYTES) },
   };
   return freeze(config);
@@ -146,6 +268,11 @@ function freeze(config: GatewayConfig): GatewayConfig {
     writable: false,
     configurable: false,
   });
+  if (config.auth) {
+    Object.freeze(config.auth.issuer);
+    if (config.auth.algorithms) Object.freeze(config.auth.algorithms);
+    Object.freeze(config.auth);
+  }
   return Object.freeze(config);
 }
 
@@ -156,6 +283,16 @@ const ENV_FIELDS = {
   remoteStatic: "OMB_GATEWAY_REMOTE_STATIC",
   psk: "OMB_GATEWAY_PSK",
   app: "OMB_GATEWAY_APP",
+} as const;
+
+const AUTH_ENV_FIELDS = {
+  issuer: "OMB_GATEWAY_AUTH_ISSUER",
+  publicKey: "OMB_GATEWAY_AUTH_PUBLIC_KEY",
+  tenant: "OMB_GATEWAY_AUTH_TENANT",
+  cookieName: "OMB_GATEWAY_AUTH_COOKIE_NAME",
+  clockTolerance: "OMB_GATEWAY_AUTH_CLOCK_TOLERANCE",
+  maxTokenAge: "OMB_GATEWAY_AUTH_MAX_TOKEN_AGE",
+  algorithms: "OMB_GATEWAY_AUTH_ALGORITHMS",
 } as const;
 
 /**
@@ -196,6 +333,13 @@ export function configFromEnv(env: Record<string, string | undefined>, readFile:
     if (carrier !== "0" && carrier !== "1") throw new ConfigError(CONFIG_ERROR.field, "OMB_GATEWAY_CARRIER", "is not 0 or 1");
     bundle.carrier = carrier === "1";
   }
+  const auth: Raw = {};
+  for (const [name, variable] of Object.entries(AUTH_ENV_FIELDS)) {
+    const value = env[variable];
+    if (value === undefined) continue;
+    auth[name] = name === "algorithms" ? value.split(",").map((entry) => entry.trim()).filter((entry) => entry.length > 0) : value;
+  }
+  if (Object.keys(auth).length > 0) bundle.auth = auth;
   return bundle;
 }
 

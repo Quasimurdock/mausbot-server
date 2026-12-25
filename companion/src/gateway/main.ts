@@ -1,11 +1,13 @@
-// The gateway process: one web identity, one sandbox, one session. It holds no browser-facing listener of its own
-// yet (that is the edge proxy), so what it does now is dial the host, stay connected, and report honestly.
+// The gateway process: one web identity, one sandbox, one session. It dials the host, hands each open session to a
+// fresh loopback bridge, and lets the edge authenticate and proxy browsers onto that bridge's current endpoint.
 import { readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import { TRANSPORT_DIRECT } from "../e2e/noise.ts";
 import { dial } from "../e2e/phone.ts";
 import { upgradePhoneToWebRtc } from "../e2e/webrtc-carrier.ts";
+import { LoopbackOriginBridge, type BridgeEndpoint, type BridgeSession } from "./bridge.ts";
 import { ConfigError, configFromEnv, parseConfig, summarize, type GatewayConfig } from "./config.ts";
+import { listenEdge, type ListeningEdgeServer } from "./edge.ts";
 import { listenHealth, type ListeningHealthServer } from "./health.ts";
 import { GatewayRuntime, type PhoneSession } from "./runtime.ts";
 import type { GatewayStatus } from "./status.ts";
@@ -41,18 +43,61 @@ function phoneDial(config: GatewayConfig, runtime: () => GatewayRuntime | null, 
 
 export interface RunningGateway {
   readonly runtime: GatewayRuntime;
+  readonly edge: ListeningEdgeServer;
   readonly health: ListeningHealthServer;
   stop(): Promise<void>;
 }
 
-/** Starts the state machine and the health listener; resolves once the health port is bound. */
+interface ActiveBridge {
+  readonly bridge: LoopbackOriginBridge;
+  endpoint: BridgeEndpoint | null;
+}
+
+/** Starts the state machine, the edge and the health listener; resolves once all ports are bound. */
 export async function startGateway(config: GatewayConfig, log: Log = jsonLog): Promise<RunningGateway> {
   let running: GatewayRuntime | null = null;
+  let active: ActiveBridge | null = null;
   const runtime = new GatewayRuntime({
     dial: phoneDial(config, () => running, log),
     onStatus: (status: GatewayStatus) => log("session", { state: status.state, attempt: status.attempt, close: status.lastCloseCode }),
+    attach: (session) => {
+      const bridge = new LoopbackOriginBridge();
+      const entry: ActiveBridge = { bridge, endpoint: null };
+      active = entry;
+      let released = false;
+      // A bridge is single-use, so every open session gets its own loopback listener and secret.
+      bridge.start(session as unknown as BridgeSession).then(
+        (endpoint) => {
+          if (released || active !== entry) {
+            void bridge.close();
+            return;
+          }
+          entry.endpoint = endpoint;
+          log("bridge_started", { port: endpoint.port });
+        },
+        () => {
+          if (active === entry) active = null;
+          log("bridge_start_failed");
+        },
+      );
+      return {
+        close: async () => {
+          if (released) return;
+          released = true;
+          if (active === entry) active = null;
+          entry.endpoint = null;
+          await bridge.close();
+        },
+      };
+    },
   });
   running = runtime;
+  const edge = await listenEdge({
+    config,
+    status: () => runtime.status(),
+    endpoint: () => active?.endpoint ?? null,
+    log,
+  });
   const restarts = Number(process.env.OMB_GATEWAY_RESTARTS ?? "0");
   const health = await listenHealth({
     config,
@@ -60,14 +105,20 @@ export async function startGateway(config: GatewayConfig, log: Log = jsonLog): P
     now: () => Date.now(),
     restarts: () => (Number.isFinite(restarts) ? restarts : 0),
   });
-  log("gateway_started", { ...summarize(config), healthPort: health.port });
+  log("gateway_started", { ...summarize(config), healthPort: health.port, edgePort: edge.port });
   runtime.start();
   return {
     runtime,
+    edge,
     health,
     stop: async () => {
+      const bridge = active?.bridge;
       runtime.stop();
-      await health.close();
+      if (active) {
+        active.endpoint = null;
+        active = null;
+      }
+      await Promise.all([edge.close(), health.close(), bridge?.close()]);
       log("gateway_stopped");
     },
   };
