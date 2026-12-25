@@ -87,9 +87,13 @@ function Meter({ reading, name, detailed, thresholds }: { reading: ContextReadin
                 hovered === tick.line ? "bg-ink" : tick.line === "hard" ? "bg-ink/60" : "bg-ink/35")} />
             </span>
           ))}
+          {hint && (
+            <p data-context-tick-hint className="pointer-events-none absolute inset-x-0 top-full z-20 mt-1.5 rounded-lg border border-hairline/60 bg-menu px-2.5 py-1.5 text-[12px] leading-4 text-ink-secondary shadow-lg">
+              {tickHint(hint)}
+            </p>
+          )}
         </div>
       )}
-      {hint && <p data-context-tick-hint className="min-w-0 truncate text-[12px] leading-4 text-ink-secondary">{tickHint(hint)}</p>}
       {name && detailed && reading.percent !== undefined && (
         <div className="min-w-0 truncate text-[12px] leading-4 tabular-nums text-ink-tertiary">{`${mark}${tokens}`}</div>
       )}
