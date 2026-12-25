@@ -6,8 +6,8 @@ the default suite ever trying to start a VM.
 
 | Layer | Needs | Enabled by | Files |
 |---|---|---|---|
-| Unit — config, state machine, metrics, health, desired state and reconcile (GW-405), SQLite state store (GW-601), browser auth (GW-203), host-side provision/revoke/rotate (GW-304/305), mTLS host agent over the Fake provider (GW-602, needs `openssl` for throwaway test certs) | Node 24 only | always | `companion/test/gateway/config.test.ts`, `runtime.test.ts`, `health.test.ts`, `reconcile.test.ts`, `state-db.test.ts`, `host-agent.test.ts`, `browser-auth.test.ts`, `provision.test.ts`, `revoke.test.ts` |
-| Integration — a real E2E session to a real host process, the loopback origin bridge (GW-201/202) and the authenticated edge proxy (GW-204/205) | Node 24 only (no KVM) | always | `companion/test/gateway/interop.test.ts`, `bridge.test.ts`, `edge.test.ts` |
+| Unit — config, state machine, metrics, health, desired state and reconcile (GW-405), SQLite state store (GW-601), browser auth (GW-203), host-side provision/revoke/rotate (GW-304/305), mTLS host agent over the Fake provider (GW-602, needs `openssl` for throwaway test certs) | Node 24 only | always | `companion/test/gateway/config.test.ts`, `runtime.test.ts`, `health.test.ts`, `reconcile.test.ts`, `state-db.test.ts`, `host-agent.test.ts`, `backup.test.ts` (GW-605), `browser-auth.test.ts`, `provision.test.ts`, `revoke.test.ts` |
+| Integration — a real E2E session to a real host process, the loopback origin bridge (GW-201/202) and the authenticated edge proxy (GW-204/205) | Node 24 only (no KVM) | always | `companion/test/gateway/interop.test.ts`, `bridge.test.ts`, `edge.test.ts`, `browser-channel.test.ts` (GW-206) |
 | Sandbox — a real microsandbox runtime (Windows WHP or Linux + KVM) | `msb` installed and its host setup ready | `OMB_SANDBOX_INTEGRATION=1` | `companion/test/gateway/sandbox/*.test.ts` (`reconcile.live.test.ts`, GW-405) |
 
 The default `pnpm test` runs the first two. Nothing in the default suite imports a microsandbox SDK: the provider
