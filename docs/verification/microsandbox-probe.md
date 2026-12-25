@@ -1,8 +1,10 @@
 # microsandbox probe (GW-003): not run yet — blocked on a Linux/KVM host
 
-**Status: BLOCKED.** Nothing below has been executed. The development host for this repository checkout is Windows
-with no WSL distribution and no KVM, so a micro VM cannot be started here at all. This file records the exact probe
-and the decision it gates, so the first Linux/KVM machine can run it verbatim and paste the output back.
+**Status: BLOCKED.** Nothing below has been executed. This host now has WSL 2.3.26.0 with Ubuntu 22.04 registered
+as a WSL2 distribution (see "Host log" at the end), and the probe still cannot start here: WSL2 exposes no `/dev/kvm`
+and no `vmx`/`svm` in `/proc/cpuinfo`, and this Windows 10 19045 build refuses `nestedVirtualization=true`
+outright. A micro VM therefore cannot be started on this machine at all. This file records the exact probe and the
+decision it gates, so the first Linux/KVM machine can run it verbatim and paste the output back.
 
 Until this probe passes, **P4 (GW-404, GW-405, GW-406) and P5 stay unimplemented**, and nothing claims the gateway
 runs in a sandbox. The gateway code in `companion/src/gateway/` is transport-level and does not depend on it.
@@ -67,3 +69,17 @@ reproduced.
   restarts the VM and the gateway reconnects (GW-102/103).
 - UDP reachability for WebRTC host candidates. That is GW-503, a separate matrix.
 - Anything about load, memory ceilings or noisy neighbours. That is GW-702.
+
+## Host log
+
+| When | Host | What was tried | Result |
+|---|---|---|---|
+| 2026-12-25 | Windows 10 Enterprise 19045; VirtualMachinePlatform on, Hyper-V and Windows Hypervisor Platform off | `wsl --version` | WSL 2.3.26.0, kernel 5.15.167.4-1; no distribution registered |
+| 2026-12-25 | same | `wsl --list --online` | refused: `raw.githubusercontent.com` unreachable (`Wsl/0x80072eff`) |
+| 2026-12-25 | same | imported `ubuntu-jammy-wsl-amd64-ubuntu22.04lts.rootfs.tar.gz` from a mirror as `Ubuntu-22.04` | registered as version 2, boots |
+| 2026-12-25 | inside `Ubuntu-22.04` | `uname -srm`, `ls -l /dev/kvm`, `grep -c vmx /proc/cpuinfo`, `stat -fc %T /sys/fs/cgroup`, `nproc`, `free -m` | `Linux 5.15.167.4-microsoft-standard-WSL2 x86_64`; `/dev/kvm` missing; 0 `vmx`; cgroup `tmpfs` (v1); 16 vCPU; 24 GB |
+| 2026-12-25 | same | `[wsl2] nestedVirtualization=true` in `.wslconfig`, then `wsl --shutdown` | WSL refuses the key on this build; `/dev/kvm` still missing after the restart |
+
+**What would unblock it:** a Linux host with `/dev/kvm` (an ordinary KVM VPS, or hardware with nested virtualization
+enabled), or Windows 11 22H2 or newer, where `nestedVirtualization=true` is supported. Windows 10 has no build that
+exposes KVM to WSL2.
