@@ -12525,6 +12525,7 @@
   "remote.devices.connected": "Connected · {route}",
   "remote.devices.connectedLegacy": "Connected · update the app to encrypt",
   "remote.devices.connectedNow": "Connected",
+  "remote.devices.platformWeb": "Web",
   "remote.devices.route.wifi": "Wi-Fi",
   "remote.devices.route.tailscale": "Tailscale",
   "remote.devices.route.relay": "Relay",

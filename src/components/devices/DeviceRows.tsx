@@ -52,7 +52,10 @@ function DeviceRow({ device, mark, opened, onAction, now }: {
         <button type="button" data-device-node={node} aria-expanded={open} aria-controls={detailsId} aria-label={label} title={device.name}
           onClick={() => opened.toggle(device.id)}
           className="flex min-w-0 flex-1 cursor-pointer flex-col gap-0.5 text-start after:absolute after:inset-0 after:content-[''] hover:after:bg-ink/[0.03] focus-visible:outline-none! focus-visible:after:rounded-xl focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-focus">
-          <span className="break-words text-[14px] font-medium leading-5 text-ink">{device.name}</span>
+          <span className="flex min-w-0 flex-wrap items-center gap-1.5">
+            <span className="break-words text-[14px] font-medium leading-5 text-ink">{device.name}</span>
+            {device.webGateway && <span data-device-web="" className="shrink-0 rounded bg-ink/[0.06] px-1.5 py-0.5 text-[11px] font-medium leading-4 text-ink-secondary">{t("remote.devices.platformWeb")}</span>}
+          </span>
           <StatusLine device={device} now={now} />
           {bots.length > 0 && <span className="pt-1 @min-[480px]/rows:hidden"><BotsOn bots={bots} /></span>}
         </button>

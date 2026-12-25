@@ -56,6 +56,8 @@ export interface Device {
   routes: DeviceRoute[];
   lastSeen?: number;
   version?: string;
+  /** It is a page, not an app: the host's record says its last session reported a web gateway. A badge, never a grant. */
+  webGateway?: boolean;
   /** The address another device opens; for the details, never the map. */
   address?: string;
   /** Tailscale tailnet suffix (e.g. `tail1234.ts.net`) when reached over MagicDNS. */
@@ -244,6 +246,7 @@ function fromPhone(device: PhoneDevice, connected: ReadonlySet<string>, routes: 
   return {
     id: `phone:${device.id}`, kind: "phone", name: device.name, status: closed ? "attention" : now ? "online" : "offline", ...(closed ? { note: "no-way-in" as const } : {}),
     ...(now ? { live: true as const } : {}), route, routes: ways?.length === 0 ? [] : [route], lastSeen: device.lastSeenAt, sources: [{ type: "phone", id: device.id }],
+    ...(device.lastPlatform === "web" ? { webGateway: true } : {}),
     canRunBots: false, canHostComputer: false,
     actions: [...(closed ? [{ type: "turn-on-way" as const }] : []), { type: "remove", source: { type: "phone", id: device.id } }],
   };

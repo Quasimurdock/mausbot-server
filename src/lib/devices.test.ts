@@ -87,6 +87,12 @@ describe("the device list", () => {
     expect(c!.actions[0]).toEqual({ type: "remove", source: { type: "phone", id: "c" } });
   });
 
+  it("marks a device whose last session said it was a page, and leaves a phone alone", () => {
+    const [, web, handset] = build({ companion: { devices: [phone("w", "Chrome tab", { lastPlatform: "web" }), phone("p", "Pixel 9", { lastPlatform: "ios" })], connectedDeviceIds: [] } });
+    expect(web).toMatchObject({ id: "phone:w", kind: "phone", webGateway: true });
+    expect(handset).not.toHaveProperty("webGateway");
+  });
+
   it("joins a phone paired here and the same phone's apps into one device, removable from both", () => {
     const devices = build({ companion: { devices: [phone("a", "Ada’s iPhone")], connectedDeviceIds: [] }, phoneApps: [app("k1", "ada's iphone"), app("k2", "Work Android", false)] });
     expect(devices.map((device) => device.id)).toEqual(["here", "phone:a", "phone-app:k2"]);

@@ -11222,6 +11222,7 @@
   "remote.devices.connected": "已连接 · {route}",
   "remote.devices.connectedLegacy": "已连接 · 更新应用以加密",
   "remote.devices.connectedNow": "已连接",
+  "remote.devices.platformWeb": "网页端",
   "remote.devices.route.wifi": "Wi-Fi",
   "remote.devices.route.tailscale": "Tailscale",
   "remote.devices.route.relay": "中继",

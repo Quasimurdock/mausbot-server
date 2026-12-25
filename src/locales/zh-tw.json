@@ -9888,6 +9888,7 @@
   "remote.devices.connected": "已連線 · {route}",
   "remote.devices.connectedLegacy": "已連線 · 更新 App 以加密",
   "remote.devices.connectedNow": "已連線",
+  "remote.devices.platformWeb": "網頁端",
   "remote.devices.route.wifi": "Wi-Fi",
   "remote.devices.route.tailscale": "Tailscale",
   "remote.devices.route.relay": "中繼",

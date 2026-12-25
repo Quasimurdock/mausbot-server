@@ -15,6 +15,9 @@ export interface PhoneDevice {
   e2eAt?: number;
   /** Its best live encrypted route right now. */
   route?: "wifi" | "tailscale" | "relay" | null;
+  /** What its last session said it was, from the host's own classification of `payload1.app`. Display only, and
+   * absent on sidecars that predate it. */
+  lastPlatform?: "web" | "desktop" | "ios" | "android" | "unknown";
 }
 
 /** Same Wi-Fi, Anywhere through MausBot, Tailscale, and the HTTPS address. */
