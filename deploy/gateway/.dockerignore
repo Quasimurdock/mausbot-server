@@ -1,0 +1,17 @@
+# Build context for: docker build -f deploy/gateway/Dockerfile .
+# BuildKit reads this file automatically for that command (Dockerfile.dockerignore).
+# Keep the context to the gateway inputs the Dockerfile copies: the runtime closure in
+# companion/src/{gateway,e2e}.ts and companion/package.json. node_modules, docs, tests,
+# release-next/, .git and any devices.json stay out of the context.
+*
+!companion/
+companion/*
+!companion/package.json
+!companion/src/
+companion/src/*
+!companion/src/gateway/
+!companion/src/e2e/
+companion/src/gateway/*
+companion/src/e2e/*
+!companion/src/gateway/*.ts
+!companion/src/e2e/*.ts
