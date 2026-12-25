@@ -152,8 +152,7 @@ describe("CI concurrency", () => {
     expect(delegated).not.toContain("/tasks/${peerThread.threadId}`");
   });
 
-  // Fork: release.yml is upstream-only and removed from this branch.
-  it.skip("makes a release wait for its commit's CI gate before any draft", () => {
+  it("makes a release wait for its commit's CI gate before any draft", () => {
     const release = parse(readFileSync(new URL("../.github/workflows/release.yml", import.meta.url), "utf8"));
     expect(release.jobs.assemble.needs).toContain("ci");
     expect(release.jobs.ci.needs).toBe("prepare");
@@ -167,8 +166,7 @@ describe("CI concurrency", () => {
     expect(workflow.on).toHaveProperty("workflow_dispatch");
   });
 
-  // Fork: release.yml is upstream-only and removed from this branch.
-  it.skip("checks out every module the release gate imports", () => {
+  it("checks out every module the release gate imports", () => {
     const release = parse(readFileSync(new URL("../.github/workflows/release.yml", import.meta.url), "utf8"));
     const checkout = release.jobs.ci.steps.find((step: { uses?: string }) => step.uses?.startsWith("actions/checkout@"));
     const sparse = (checkout.with["sparse-checkout"] as string).split("\n").map((line) => line.trim()).filter(Boolean);
@@ -183,8 +181,7 @@ describe("CI concurrency", () => {
     expect(sparse.sort()).toEqual(imports.sort());
   });
 
-  // Fork: release.yml is upstream-only and removed from this branch.
-  it.skip("builds the Windows Defender check's installer exactly as the release's Windows job does", () => {
+  it("builds the Windows Defender check's installer exactly as the release's Windows job does", () => {
     const release = parse(readFileSync(new URL("../.github/workflows/release.yml", import.meta.url), "utf8"));
     const check = parse(readFileSync(new URL("../.github/workflows/windows-defender-check.yml", import.meta.url), "utf8"));
     type Step = { uses?: string; with?: unknown; run?: string; shell?: string };
@@ -366,8 +363,7 @@ describe("CI concurrency", () => {
     expect(pinned).toBeGreaterThan(100);
   });
 
-  // Fork: docker.yml is upstream-only and removed from this branch.
-  it.skip("supersedes a pull request's Docker image run, keeps main's to one running and one waiting, and gives each tag and manual run its own", () => {
+  it("supersedes a pull request's Docker image run, keeps main's to one running and one waiting, and gives each tag and manual run its own", () => {
     const docker = parse(readFileSync(new URL("../.github/workflows/docker.yml", import.meta.url), "utf8"));
     expect(docker.concurrency["cancel-in-progress"]).toBe("${{ github.event_name == 'pull_request' }}");
     const group = (github: Record<string, unknown>) => interpolate(docker.concurrency.group, { github });
