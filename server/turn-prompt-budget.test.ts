@@ -92,7 +92,8 @@ const PROMPT_BUDGET_BASELINE: Record<string, number> = {
   "computer:vps": 4678,
   // +262 on purpose: public data, documentation, releases or API results go through a shell/HTTP request, not a browser.
   // +206 on purpose: multi-file or pattern work goes in one shell command instead of a run of list_files, read_file or write_file calls.
-  "computer:local": 5455,
+  // +224 on purpose: a command still running at timeout_ms becomes a background job, not killed; wait with shell_wait or wait_until on its done marker, then shell_output.
+  "computer:local": 5679,
   "claude:direct-chat": 9676,
   "claude:setup-chat": 12072,
   "claude:volatile-note": 178,
