@@ -2,6 +2,7 @@
 // edge and the health server listen on. Everything is validated before the gateway dials anything, and no message
 // this file produces ever contains a secret value: a bad bundle names the field, never what was in it.
 import { createPublicKey } from "node:crypto";
+import { lstatSync, readFileSync } from "node:fs";
 import { fromB64u, keyId, b64u } from "../e2e/credentials.ts";
 import { ASYMMETRIC_JWS_ALGORITHMS, MAX_ISSUER_CHARS, MAX_TENANT_CHARS, type BrowserAuthAlgorithm } from "./browser-auth.ts";
 
@@ -14,6 +15,7 @@ export const CONFIG_ERROR = {
   source: "config_source",
   json: "config_json",
   field: "config_field",
+  permissions: "config_permissions",
 } as const;
 export type ConfigErrorCode = (typeof CONFIG_ERROR)[keyof typeof CONFIG_ERROR];
 
@@ -25,6 +27,58 @@ export class ConfigError extends Error {
     this.name = "ConfigError";
     this.code = code;
     this.field = field;
+  }
+}
+
+/** The parts of `fs.Stats` the injected-config check needs; tests supply a fake on platforms without POSIX modes. */
+export interface ConfigFileStat {
+  isFile(): boolean;
+  isSymbolicLink?(): boolean;
+  readonly uid: number;
+  readonly mode: number;
+}
+
+/** Overridable filesystem access for the injected bundle file. Tests inject stat/platform so POSIX rules run on Windows. */
+export interface ConfigFileAccess {
+  readonly platform?: string;
+  readonly uid?: number | null;
+  readonly stat?: (path: string) => ConfigFileStat;
+  readonly readFile?: (path: string) => string;
+  readonly unlink?: (path: string) => void;
+}
+
+const CONFIG_FILE_FIELD = "OMB_GATEWAY_CONFIG_FILE";
+
+/**
+ * Reads the file the controller injected. On POSIX the file must be a regular file owned by this uid with no
+ * group or other permission bits (`mode & 0o077 === 0`); errors name the field, never the path or content.
+ */
+export function readInjectedConfigFile(path: string, access: ConfigFileAccess = {}): string {
+  const stat = access.stat ?? ((target: string) => lstatSync(target));
+  const platform = access.platform ?? process.platform;
+  const uid = access.uid !== undefined ? access.uid : typeof process.getuid === "function" ? process.getuid() : null;
+  let info: ConfigFileStat;
+  try {
+    info = stat(path);
+  } catch {
+    throw new ConfigError(CONFIG_ERROR.source, CONFIG_FILE_FIELD, "cannot be read");
+  }
+  if (info.isSymbolicLink?.() || !info.isFile()) {
+    throw new ConfigError(CONFIG_ERROR.source, CONFIG_FILE_FIELD, "is not a regular file");
+  }
+  if (platform !== "win32" && uid !== null) {
+    if (info.uid !== uid) {
+      throw new ConfigError(CONFIG_ERROR.permissions, CONFIG_FILE_FIELD, "is not owned by the gateway user");
+    }
+    if ((info.mode & 0o077) !== 0) {
+      throw new ConfigError(CONFIG_ERROR.permissions, CONFIG_FILE_FIELD, "is accessible by other users");
+    }
+  }
+  try {
+    return (access.readFile ?? ((target: string) => readFileSync(target, "utf8")))(path);
+  } catch (error) {
+    if (error instanceof ConfigError) throw error;
+    throw new ConfigError(CONFIG_ERROR.source, CONFIG_FILE_FIELD, "cannot be read");
   }
 }
 
@@ -305,8 +359,9 @@ export function configFromEnv(env: Record<string, string | undefined>, readFile:
     let text: string;
     try {
       text = readFile(file);
-    } catch {
-      throw new ConfigError(CONFIG_ERROR.source, "OMB_GATEWAY_CONFIG_FILE", "cannot be read");
+    } catch (error) {
+      if (error instanceof ConfigError) throw error;
+      throw new ConfigError(CONFIG_ERROR.source, CONFIG_FILE_FIELD, "cannot be read");
     }
     return parseJson(text, "file");
   }
@@ -317,7 +372,7 @@ export function configFromEnv(env: Record<string, string | undefined>, readFile:
     const value = env[variable];
     if (value !== undefined) bundle[name] = value;
   }
-  if (Object.keys(bundle).length === 0) throw new ConfigError(CONFIG_ERROR.source, "OMB_GATEWAY_CONFIG_FILE", "is not set");
+  if (Object.keys(bundle).length === 0) throw new ConfigError(CONFIG_ERROR.source, CONFIG_FILE_FIELD, "is not set");
   const edgePort = env.OMB_GATEWAY_EDGE_PORT;
   const edgeHost = env.OMB_GATEWAY_EDGE_HOST;
   if (edgePort !== undefined || edgeHost !== undefined) {

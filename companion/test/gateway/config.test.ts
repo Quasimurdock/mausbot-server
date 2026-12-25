@@ -244,3 +244,15 @@ describe("gateway config", () => {
     });
   });
 });
+
+describe("gateway config file reader", () => {
+  it("keeps a ConfigError raised by the file reader instead of masking it as unreadable", () => {
+    const error = failure(() =>
+      configFromEnv({ OMB_GATEWAY_CONFIG_FILE: "/x.json" }, () => {
+        throw new ConfigError(CONFIG_ERROR.permissions, "OMB_GATEWAY_CONFIG_FILE", "is accessible by other users");
+      }),
+    );
+    expect(error.code).toBe(CONFIG_ERROR.permissions);
+    expect(error.field).toBe("OMB_GATEWAY_CONFIG_FILE");
+  });
+});

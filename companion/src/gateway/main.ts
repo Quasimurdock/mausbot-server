@@ -1,12 +1,20 @@
 // The gateway process: one web identity, one sandbox, one session. It dials the host, hands each open session to a
 // fresh loopback bridge, and lets the edge authenticate and proxy browsers onto that bridge's current endpoint.
-import { readFileSync } from "node:fs";
+import { unlinkSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import { TRANSPORT_DIRECT } from "../e2e/noise.ts";
 import { dial } from "../e2e/phone.ts";
 import { upgradePhoneToWebRtc } from "../e2e/webrtc-carrier.ts";
 import { LoopbackOriginBridge, type BridgeEndpoint, type BridgeSession } from "./bridge.ts";
-import { ConfigError, configFromEnv, parseConfig, summarize, type GatewayConfig } from "./config.ts";
+import {
+  ConfigError,
+  configFromEnv,
+  parseConfig,
+  readInjectedConfigFile,
+  summarize,
+  type ConfigFileAccess,
+  type GatewayConfig,
+} from "./config.ts";
 import { listenEdge, type ListeningEdgeServer } from "./edge.ts";
 import { listenHealth, type ListeningHealthServer } from "./health.ts";
 import { GatewayRuntime, type PhoneSession } from "./runtime.ts";
@@ -125,10 +133,14 @@ export async function startGateway(config: GatewayConfig, log: Log = jsonLog): P
 }
 
 /** Reads the bundle the sandbox injected, starts the gateway, and turns SIGTERM into a clean close. */
-export async function runGateway(env: Record<string, string | undefined> = process.env, log: Log = jsonLog): Promise<RunningGateway> {
+export async function runGateway(
+  env: Record<string, string | undefined> = process.env,
+  log: Log = jsonLog,
+  access: ConfigFileAccess = {},
+): Promise<RunningGateway> {
   let config: GatewayConfig;
   try {
-    config = parseConfig(configFromEnv(env, (path) => readFileSync(path, "utf8")));
+    config = parseConfig(configFromEnv(env, (path) => readInjectedConfigFile(path, access)));
   } catch (error) {
     if (error instanceof ConfigError) {
       // The field is named, the value never is: a bundle in a log is a bundle leaked.
@@ -136,6 +148,14 @@ export async function runGateway(env: Record<string, string | undefined> = proce
       process.exit(EXIT_CONFIG);
     }
     throw error;
+  }
+  const configFile = env.OMB_GATEWAY_CONFIG_FILE;
+  if (configFile) {
+    try {
+      (access.unlink ?? unlinkSync)(configFile);
+    } catch {
+      log("config_unlink_failed", { level: "warn", field: "OMB_GATEWAY_CONFIG_FILE" });
+    }
   }
   const running = await startGateway(config, log);
   const shutdown = (signal: string) => {

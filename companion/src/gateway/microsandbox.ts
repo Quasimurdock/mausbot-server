@@ -7,8 +7,13 @@
 //
 // Everything in this file is secret-free by construction: the enrollment bundle is injected after the VM exists
 // (GW-402), and no command here carries it.
-import { spawn } from "node:child_process";
-
+import {
+  EnrollmentInjectionError,
+  EnrollmentInjector,
+  type EnrollmentBundle,
+  type EnrollmentBundleProvider,
+} from "./inject.ts";
+import { msbRunner, type CommandRunner } from "./inject-msb.ts";
 import {
   egressRules,
   IDENTITY_LABEL,
@@ -20,54 +25,8 @@ import {
   type SandboxState,
 } from "./sandbox.ts";
 
-/** One `msb` invocation. Injected so tests assert on argv instead of starting VMs. */
-export interface CommandResult {
-  readonly code: number;
-  readonly stdout: string;
-  readonly stderr: string;
-  /** Set when the process could not be started at all (no `msb` on PATH, EACCES). */
-  readonly spawnError?: string;
-}
-
-export interface CommandRunner {
-  run(argv: readonly string[], timeoutMs: number): Promise<CommandResult>;
-}
-
-/** The default runner: `msb` from PATH, no shell, stdout/stderr captured, killed on timeout. */
-export function msbRunner(msbPath = "msb"): CommandRunner {
-  return {
-    run: (argv, timeoutMs) =>
-      new Promise<CommandResult>((resolve) => {
-        let settled = false;
-        const done = (result: CommandResult) => {
-          if (settled) return;
-          settled = true;
-          resolve(result);
-        };
-        const child = spawn(msbPath, [...argv], { windowsHide: true });
-        let stdout = "";
-        let stderr = "";
-        child.stdout?.on("data", (chunk: Buffer) => {
-          stdout += chunk.toString("utf8");
-        });
-        child.stderr?.on("data", (chunk: Buffer) => {
-          stderr += chunk.toString("utf8");
-        });
-        const timer = setTimeout(() => {
-          child.kill();
-          done({ code: 124, stdout, stderr: `${stderr}\nmsb: timed out after ${timeoutMs}ms` });
-        }, timeoutMs);
-        child.on("error", (error: Error) => {
-          clearTimeout(timer);
-          done({ code: 127, stdout, stderr, spawnError: error.message });
-        });
-        child.on("close", (code) => {
-          clearTimeout(timer);
-          done({ code: code ?? 0, stdout, stderr });
-        });
-      }),
-  };
-}
+export { msbRunner } from "./inject-msb.ts";
+export type { CommandResult, CommandRunner } from "./inject-msb.ts";
 
 export interface MicrosandboxOptions {
   readonly runner?: CommandRunner;
@@ -75,6 +34,14 @@ export interface MicrosandboxOptions {
   readonly timeoutMs?: number;
   /** Host interface the edge port is published on. Loopback in the MVP. */
   readonly bindHost?: string;
+  /** Controller-owned bundle lookup for GW-402; absent by default, so the provider stays secret-free. */
+  readonly bundleProvider?: EnrollmentBundleProvider;
+  /** Custom injector for tests; production builds one over the same runner and timeout. */
+  readonly injector?: EnrollmentInjector;
+  /** Guest user that owns the injected file and runs the gateway process. */
+  readonly sandboxUser?: string;
+  /** Guest path of the injected bundle; `/run/omb-gateway/config.json` by default. */
+  readonly gatewayConfigPath?: string;
 }
 
 /** How a runtime `status` string maps onto our four observable states. */
@@ -145,11 +112,24 @@ export class MicrosandboxProvider implements SandboxProvider {
   private readonly runner: CommandRunner;
   private readonly timeoutMs: number;
   private readonly bindHost: string;
+  private readonly bundleProvider: EnrollmentBundleProvider | null;
+  private readonly injector: EnrollmentInjector | null;
 
   constructor(options: MicrosandboxOptions = {}) {
     this.runner = options.runner ?? msbRunner();
     this.timeoutMs = options.timeoutMs ?? 120_000;
     this.bindHost = options.bindHost ?? "127.0.0.1";
+    this.bundleProvider = options.bundleProvider ?? null;
+    this.injector =
+      options.bundleProvider !== undefined
+        ? options.injector ??
+          new EnrollmentInjector({
+            runner: this.runner,
+            timeoutMs: this.timeoutMs,
+            sandboxUser: options.sandboxUser,
+            configPath: options.gatewayConfigPath,
+          })
+        : null;
   }
 
   /**
@@ -159,23 +139,66 @@ export class MicrosandboxProvider implements SandboxProvider {
   async ensure(spec: SandboxSpec): Promise<SandboxInfo> {
     const name = sandboxName(spec.identityId);
     const current = await this.inspect(name);
-    if (current.state === "running") return current;
-    if (current.state === "stopped") return this.start(name);
-    if (current.state === "starting") return current;
-    if (current.state === "failed") {
-      // A failed VM keeps its disk, and a gateway that died on a bad bundle would die again. Replace it.
-      await this.remove(name);
+    let info: SandboxInfo;
+    if (current.state === "running") {
+      info = current;
+    } else if (current.state === "stopped") {
+      info = await this.start(name);
+    } else if (current.state === "starting") {
+      info = current;
+    } else {
+      if (current.state === "failed") {
+        // A failed VM keeps its disk, and a gateway that died on a bad bundle would die again. Replace it.
+        await this.remove(name);
+      }
+      const created = await this.runner.run(createArgs(spec, this.bindHost), this.timeoutMs);
+      if (created.code !== 0) {
+        return {
+          name,
+          state: "failed",
+          edge: null,
+          detail: created.spawnError ? `msb unavailable: ${created.spawnError}` : firstLine(created.stderr),
+        };
+      }
+      info = await this.inspect(name, spec.edgePort);
     }
-    const created = await this.runner.run(createArgs(spec, this.bindHost), this.timeoutMs);
-    if (created.code !== 0) {
-      return {
-        name,
-        state: "failed",
-        edge: null,
-        detail: created.spawnError ? `msb unavailable: ${created.spawnError}` : firstLine(created.stderr),
-      };
+    if (info.state !== "running") return info;
+    return this.afterRunning(spec.identityId, info);
+  }
+
+  /**
+   * GW-402: the bundle comes from the controller's secret store, never from `SandboxSpec`. It is injected and the
+   * gateway process is started only after the VM is running; without a bundle provider this is a no-op.
+   */
+  private async afterRunning(identityId: string, info: SandboxInfo): Promise<SandboxInfo> {
+    const provide = this.bundleProvider;
+    if (!provide) return info;
+    let bundle: EnrollmentBundle | null;
+    try {
+      bundle = await provide(identityId);
+    } catch (error) {
+      return this.failEnrollment(info, `enrollment bundle unavailable: ${errorName(error)}`);
     }
-    return this.inspect(name, spec.edgePort);
+    if (bundle === null || this.injector === null) return info;
+    try {
+      await this.injector.inject({ sandboxName: info.name, bundle });
+      await this.injector.start({ sandboxName: info.name });
+      return info;
+    } catch (error) {
+      const reason = error instanceof EnrollmentInjectionError ? error.message : errorName(error);
+      return this.failEnrollment(info, `enrollment injection failed: ${reason}`);
+    }
+  }
+
+  private async failEnrollment(info: SandboxInfo, detail: string): Promise<SandboxInfo> {
+    // Leave the VM stopped so the next reconcile pass sees `stopped` and retries rather than adopting a live VM whose
+    // gateway never received a bundle.
+    try {
+      await this.runner.run(["stop", info.name], this.timeoutMs);
+    } catch {
+      // The failed result below is still the answer the caller needs.
+    }
+    return { name: info.name, state: "failed", edge: null, detail };
   }
 
   async start(name: string): Promise<SandboxInfo> {
@@ -229,6 +252,10 @@ function publishedGuestPort(raw: unknown): number | undefined {
     .map((entry) => entry as { guest_port?: number; protocol?: string })
     .filter((entry) => (entry.protocol ?? "tcp") === "tcp" && typeof entry.guest_port === "number");
   return tcp.length === 1 ? tcp[0].guest_port : undefined;
+}
+
+function errorName(error: unknown): string {
+  return error instanceof Error && error.name.length > 0 && error.name.length <= 60 ? error.name : "error";
 }
 
 /** One stable, secret-free line for the operator log: the runtime's own message, trimmed. */
