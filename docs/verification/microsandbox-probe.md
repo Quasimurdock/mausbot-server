@@ -67,6 +67,10 @@ allowlist names it — the same mechanism, no special case.
    cold-restarts and reconnects.
 3. UDP reachability for WebRTC host candidates — GW-503, a separate matrix.
 4. Load and memory ceilings with many concurrent VMs — GW-702.
+5. **Short image names hang on Docker Hub from this host.** `msb create alpine:latest` resolves the name to
+   `docker.io/library/alpine`, which is unreachable here, and the CLI then waits with no output until the
+   command timeout kills it. Give it the fully qualified reference that is already cached —
+   `docker.m.daocloud.io/library/alpine:latest` — and a cold create of GW-404's provider finishes in ~1.1 s.
 
 ## Host log
 
@@ -77,6 +81,7 @@ allowlist names it — the same mechanism, no special case.
 | 2026-12-25 | same | `Enable-WindowsOptionalFeature -FeatureName HypervisorPlatform` | enabled, `RestartNeeded=False` |
 | 2026-12-25 | same | installed `msb` 0.8.7 + `libkrunfw.dll`; `msb doctor` | `✓ Host setup is ready` |
 | 2026-12-25 | same | `msb run` alpine / `node:24-alpine`; `create`, `exec`, `stop`, `start`, `-p`, `--net-rule` | all five conditions above |
+| 2026-12-25 | same | GW-404 smoke: `MicrosandboxProvider.ensure` → `msb create alpine:latest …` | waited with no output (Docker Hub unreachable); with `docker.m.daocloud.io/library/alpine:latest` ensure → adopt → stop → remove all pass, cold create 1.1 s |
 
 **For the record:** the earlier entry saying "a micro VM cannot be started on this machine at all" was wrong — it
 assumed Linux semantics (KVM) on a Windows host. The correct Windows requirement is WHP, and this host meets it.

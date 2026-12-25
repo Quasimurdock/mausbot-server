@@ -1,0 +1,242 @@
+// GW-404: the real provider — one identity's gateway in its own micro VM, driven through the `msb` CLI.
+//
+// Why the CLI and not the SDK: `msb` is the pinned runtime (0.8.7, verified by GW-003) and it is the same binary the
+// operator has, so a bug reproduces by hand with one command. The SDK is a thin wrapper over the same daemon, and it
+// would put a native dependency inside this process. The CLI is spawned with an argv array (never a shell string), so
+// an identity id cannot become a flag.
+//
+// Everything in this file is secret-free by construction: the enrollment bundle is injected after the VM exists
+// (GW-402), and no command here carries it.
+import { spawn } from "node:child_process";
+
+import {
+  egressRules,
+  IDENTITY_LABEL,
+  sandboxName,
+  type SandboxEndpoint,
+  type SandboxInfo,
+  type SandboxProvider,
+  type SandboxSpec,
+  type SandboxState,
+} from "./sandbox.ts";
+
+/** One `msb` invocation. Injected so tests assert on argv instead of starting VMs. */
+export interface CommandResult {
+  readonly code: number;
+  readonly stdout: string;
+  readonly stderr: string;
+  /** Set when the process could not be started at all (no `msb` on PATH, EACCES). */
+  readonly spawnError?: string;
+}
+
+export interface CommandRunner {
+  run(argv: readonly string[], timeoutMs: number): Promise<CommandResult>;
+}
+
+/** The default runner: `msb` from PATH, no shell, stdout/stderr captured, killed on timeout. */
+export function msbRunner(msbPath = "msb"): CommandRunner {
+  return {
+    run: (argv, timeoutMs) =>
+      new Promise<CommandResult>((resolve) => {
+        let settled = false;
+        const done = (result: CommandResult) => {
+          if (settled) return;
+          settled = true;
+          resolve(result);
+        };
+        const child = spawn(msbPath, [...argv], { windowsHide: true });
+        let stdout = "";
+        let stderr = "";
+        child.stdout?.on("data", (chunk: Buffer) => {
+          stdout += chunk.toString("utf8");
+        });
+        child.stderr?.on("data", (chunk: Buffer) => {
+          stderr += chunk.toString("utf8");
+        });
+        const timer = setTimeout(() => {
+          child.kill();
+          done({ code: 124, stdout, stderr: `${stderr}\nmsb: timed out after ${timeoutMs}ms` });
+        }, timeoutMs);
+        child.on("error", (error: Error) => {
+          clearTimeout(timer);
+          done({ code: 127, stdout, stderr, spawnError: error.message });
+        });
+        child.on("close", (code) => {
+          clearTimeout(timer);
+          done({ code: code ?? 0, stdout, stderr });
+        });
+      }),
+  };
+}
+
+export interface MicrosandboxOptions {
+  readonly runner?: CommandRunner;
+  /** Per-command budget. A cold create with a cold image pull is the slow case. */
+  readonly timeoutMs?: number;
+  /** Host interface the edge port is published on. Loopback in the MVP. */
+  readonly bindHost?: string;
+}
+
+/** How a runtime `status` string maps onto our four observable states. */
+export function mapState(raw: string | undefined): SandboxState {
+  switch ((raw ?? "").toLowerCase()) {
+    case "running":
+      return "running";
+    case "stopped":
+    case "paused":
+    case "exited":
+      return "stopped";
+    case "starting":
+    case "pending":
+    case "created":
+      return "starting";
+    case "failed":
+    case "crashed":
+      return "failed";
+    default:
+      return "missing";
+  }
+}
+
+/**
+ * The argv for one create. Read it top to bottom as the policy:
+ * fixed image, deterministic name, our label, **no network by default**, then exactly the egress allowlist, and the
+ * edge port published to loopback only.
+ *
+ * `spec.image` must be a fully qualified reference already in the runtime's cache. A bare Docker Hub name
+ * (`alpine:latest`) makes `msb` try that registry, and where Docker Hub is unreachable it waits with no output
+ * until the command timeout.
+ */
+export function createArgs(spec: SandboxSpec, bindHost = "127.0.0.1"): string[] {
+  const name = sandboxName(spec.identityId);
+  const rules = egressRules(spec);
+  const args = [
+    "create",
+    spec.image,
+    "--name",
+    name,
+    "--label",
+    `${IDENTITY_LABEL}=${spec.identityId}`,
+    "--no-net",
+    ...rules.flatMap((rule) => ["--net-rule", rule]),
+    "-p",
+    `${bindHost}:${spec.edgePort}:${spec.edgePort}`,
+  ];
+  if (spec.cpus && spec.cpus > 0) args.push("-c", String(spec.cpus));
+  if (spec.memoryMb && spec.memoryMb > 0) args.push("-m", `${spec.memoryMb}M`);
+  return args;
+}
+
+/** Pull the published edge endpoint out of `msb inspect --format json`. */
+export function edgeFromInspect(raw: unknown, guestPort: number): SandboxEndpoint | null {
+  const ports = (raw as { active_config?: { network?: { ports?: unknown } } })?.active_config?.network?.ports;
+  if (!Array.isArray(ports)) return null;
+  for (const entry of ports) {
+    const port = entry as { guest_port?: number; host_port?: number; host_bind?: string; protocol?: string };
+    if (port.guest_port !== guestPort) continue;
+    if ((port.protocol ?? "tcp") !== "tcp") continue;
+    if (!port.host_port) continue;
+    return { host: port.host_bind ?? "127.0.0.1", port: port.host_port };
+  }
+  return null;
+}
+
+export class MicrosandboxProvider implements SandboxProvider {
+  private readonly runner: CommandRunner;
+  private readonly timeoutMs: number;
+  private readonly bindHost: string;
+
+  constructor(options: MicrosandboxOptions = {}) {
+    this.runner = options.runner ?? msbRunner();
+    this.timeoutMs = options.timeoutMs ?? 120_000;
+    this.bindHost = options.bindHost ?? "127.0.0.1";
+  }
+
+  /**
+   * Adopt, start or create — in that order. A second call while the VM is running issues no mutation at all, which is
+   * what makes the reconcile loop cheap and safe to run every few seconds.
+   */
+  async ensure(spec: SandboxSpec): Promise<SandboxInfo> {
+    const name = sandboxName(spec.identityId);
+    const current = await this.inspect(name);
+    if (current.state === "running") return current;
+    if (current.state === "stopped") return this.start(name);
+    if (current.state === "starting") return current;
+    if (current.state === "failed") {
+      // A failed VM keeps its disk, and a gateway that died on a bad bundle would die again. Replace it.
+      await this.remove(name);
+    }
+    const created = await this.runner.run(createArgs(spec, this.bindHost), this.timeoutMs);
+    if (created.code !== 0) {
+      return {
+        name,
+        state: "failed",
+        edge: null,
+        detail: created.spawnError ? `msb unavailable: ${created.spawnError}` : firstLine(created.stderr),
+      };
+    }
+    return this.inspect(name, spec.edgePort);
+  }
+
+  async start(name: string): Promise<SandboxInfo> {
+    const started = await this.runner.run(["start", name], this.timeoutMs);
+    if (started.code !== 0) {
+      return { name, state: "failed", edge: null, detail: firstLine(started.stderr) };
+    }
+    return this.inspect(name);
+  }
+
+  async stop(name: string): Promise<void> {
+    await this.runner.run(["stop", name], this.timeoutMs);
+  }
+
+  async remove(name: string): Promise<void> {
+    // Stop first: `rm` on a running sandbox is refused by the runtime, and a removed identity must not keep running.
+    await this.runner.run(["stop", name], this.timeoutMs);
+    await this.runner.run(["rm", name], this.timeoutMs);
+  }
+
+  async inspect(name: string, guestPort?: number): Promise<SandboxInfo> {
+    const result = await this.runner.run(["inspect", name, "--format", "json"], this.timeoutMs);
+    if (result.code !== 0) {
+      // "not found" is the normal missing case, not an error: the runtime exits non-zero for it.
+      return { name, state: "missing", edge: null };
+    }
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(result.stdout);
+    } catch {
+      return { name, state: "failed", edge: null, detail: "unreadable msb inspect output" };
+    }
+    const raw = parsed as { status?: string; active_config?: { network?: { ports?: unknown } } };
+    const state = mapState(raw.status);
+    const port = guestPort ?? publishedGuestPort(raw);
+    const edge = state === "running" && port !== undefined ? edgeFromInspect(parsed, port) : null;
+    return {
+      name,
+      state,
+      edge,
+      ...(state === "running" && edge === null ? { detail: "edge port not published" } : {}),
+    };
+  }
+}
+
+/** When the caller does not pass the guest port, assume the only published tcp port is it. */
+function publishedGuestPort(raw: unknown): number | undefined {
+  const ports = (raw as { active_config?: { network?: { ports?: unknown } } })?.active_config?.network?.ports;
+  if (!Array.isArray(ports)) return undefined;
+  const tcp = ports
+    .map((entry) => entry as { guest_port?: number; protocol?: string })
+    .filter((entry) => (entry.protocol ?? "tcp") === "tcp" && typeof entry.guest_port === "number");
+  return tcp.length === 1 ? tcp[0].guest_port : undefined;
+}
+
+/** One stable, secret-free line for the operator log: the runtime's own message, trimmed. */
+function firstLine(text: string): string {
+  const line = text
+    .split("\n")
+    .map((part) => part.trim())
+    .filter((part) => part.length > 0 && !part.startsWith("→"))
+    .pop();
+  return line ?? "msb failed with no message";
+}
