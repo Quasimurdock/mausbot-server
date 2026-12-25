@@ -199,6 +199,7 @@ export function startPhoneRelay(options: PhoneRelayOptions): PhoneRelay | null {
     pairingWindows: () => sessions.pairingDigests(MAX_PAIRING_WINDOWS).map((tokenHash) => ({ tokenHash })),
     confirm: () => {},
     markE2E: () => {},
+    notePlatform: () => false,
   };
   const live = new Set(devices.records().map((record) => record.id));
   if (live.size !== phones.size) {
