@@ -1,7 +1,7 @@
 > [!IMPORTANT]
 > **Unofficial fork.** `local` is the maintained branch: upstream `main` at `501d5efc` (OpenMausBot 0.1.216)
 > plus the changes listed below. `main` is an unmodified but older mirror of upstream and carries none of
-> them. Fork builds are versioned `0.1.217` and published from this repository. This fork is not maintained or
+> them. Fork builds are versioned `0.1.218` and published from this repository. This fork is not maintained or
 > endorsed by the upstream project; the upstream licence and notices are retained.
 
 This repository is an unofficial fork of [OpenMausBot](https://github.com/milind-soni/OpenMausBot): an open-source, local-first app that runs a team of AI bots (Claude, Codex, or another ACP / OpenAI-compatible engine) in a chat app, each bot with its own personality, model, computer and connected apps. Everything upstream is documented in the [upstream README](https://github.com/milind-soni/OpenMausBot#readme).
@@ -64,7 +64,7 @@ Public data, documentation, releases and API results go through a shell command 
 `electron-builder.yml` publishes Windows installers to `Quasimurdock/mausbot-server`, and
 `server/update-check.ts` checks the same repository, so installed builds never contact upstream for
 updates. Fork versions are plain `X.Y.Z` and must exceed both the upstream release they are based on and
-the previous fork release; this branch is `0.1.217` on upstream `0.1.216`. The release and upstream-merge
+the previous fork release; this branch is `0.1.218` on upstream `0.1.216`. The release and upstream-merge
 procedure is in [`FORK-RELEASES.md`](FORK-RELEASES.md).
 
 ## Install
