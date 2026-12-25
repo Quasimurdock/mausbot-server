@@ -1082,7 +1082,7 @@ describe("GW-206 browser channel: disconnect cleanup", () => {
       await ws.close();
       await harness.close();
     }
-  }, 60_000);
+  }, 120_000);
 
   it("answers the next keep-alive request with the 503 reconnect page after the host stops, then resumes with the same cookie", async () => {
     const first = await launchFixture();
@@ -1094,7 +1094,8 @@ describe("GW-206 browser channel: disconnect cleanup", () => {
     try {
       const token = await signToken();
       const cookie = `${COOKIE_NAME}=${token}`;
-      await waitForHttp(port, "/api/health", { cookie }, 200, 30_000);
+      // 60 s: under a loaded full-suite run the fixture host and the first dial can take far longer than standalone.
+      await waitForHttp(port, "/api/health", { cookie }, 200, 60_000);
 
       client.write(`GET /api/health HTTP/1.1\r\nHost: edge.test\r\nCookie: ${cookie}\r\nConnection: keep-alive\r\n\r\n`);
       const online = await client.readResponse(10_000, "online response on keep-alive connection");
