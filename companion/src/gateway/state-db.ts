@@ -1,7 +1,7 @@
 // GW-601: durable single-host state for the web gateway controller, on Node's built-in `node:sqlite`.
 //
 // One SQLite file keeps what the controller must not lose when it restarts: identities and their desired state, the
-// last observed sandbox state, leases (reserved for GW-603), credential ciphertext references and an audit log.
+// last observed sandbox state, leases (GW-603), credential ciphertext references and an audit log.
 // Nothing stored here is a secret. A credential is an opaque reference into a secret store; every path that could
 // carry free text runs a guard that refuses token- or psk-shaped content before it reaches SQLite.
 //
@@ -772,6 +772,67 @@ export class GatewayStateDb implements DesiredStateBackend {
         if (Number(result.changes) !== 1) throw new StateConflictError(identityId, "lease row already exists");
       }
       return { identityId, ownerHost, epoch, expiresAt, updatedAt: now };
+    });
+  }
+
+  /**
+   * Applies `decide` to the stored lease inside one `BEGIN IMMEDIATE` transaction, so two connections racing on the
+   * same identity are serialised by SQLite's write lock and the loser's `decide` sees the row the winner committed.
+   * A row may keep its epoch only for the same owner (renewal) or advance it by exactly one (takeover); a first row
+   * must be epoch 1. Returning null leaves the row unchanged.
+   */
+  updateLease(
+    identityId: string,
+    decide: (current: StateLease | undefined) => StateLease | null,
+  ): StateLease | undefined {
+    this.assertOpen();
+    return this.transaction(() => {
+      const current = this.getLease(identityId);
+      const next = decide(current);
+      if (next === null) return current;
+      if (next.identityId !== identityId) {
+        throw new StateDbError(`${this.file}: lease write belongs to a different identity`);
+      }
+      if (typeof next.ownerHost !== "string" || next.ownerHost.length === 0) {
+        throw new StateDbError(`${this.file}: lease owner_host must not be empty`);
+      }
+      if (!Number.isInteger(next.epoch) || next.epoch < 1) {
+        throw new StateDbError(`${this.file}: lease epoch must be a positive integer`);
+      }
+      if (!Number.isFinite(next.expiresAt)) {
+        throw new StateDbError(`${this.file}: lease expires_at must be finite`);
+      }
+      if (!Number.isFinite(next.updatedAt)) {
+        throw new StateDbError(`${this.file}: lease updated_at must be finite`);
+      }
+      if (!current) {
+        if (next.epoch !== 1) {
+          throw new StateConflictError(identityId, `first lease epoch must be 1, got ${next.epoch}`);
+        }
+        if (this.db.prepare("SELECT 1 AS present FROM identities WHERE identity_id = ?").get(identityId) === undefined) {
+          throw new StateDbError(`${this.file}: lease for unknown identity ${identityId}`);
+        }
+        const result = this.db
+          .prepare(
+            "INSERT INTO leases (identity_id, owner_host, epoch, expires_at, updated_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT(identity_id) DO NOTHING",
+          )
+          .run(identityId, next.ownerHost, next.epoch, next.expiresAt, next.updatedAt);
+        if (Number(result.changes) !== 1) throw new StateConflictError(identityId, "lease row already exists");
+        return { ...next };
+      }
+      if (next.epoch === current.epoch && next.ownerHost !== current.ownerHost) {
+        throw new StateConflictError(identityId, "lease epoch must advance when the owner changes");
+      }
+      if (next.epoch !== current.epoch && next.epoch !== current.epoch + 1) {
+        throw new StateConflictError(identityId, `lease epoch must be ${current.epoch} or ${current.epoch + 1}, got ${next.epoch}`);
+      }
+      const result = this.db
+        .prepare(
+          "UPDATE leases SET owner_host = ?, epoch = ?, expires_at = ?, updated_at = ? WHERE identity_id = ? AND owner_host = ? AND epoch = ?",
+        )
+        .run(next.ownerHost, next.epoch, next.expiresAt, next.updatedAt, identityId, current.ownerHost, current.epoch);
+      if (Number(result.changes) !== 1) throw new StateConflictError(identityId, "lease row changed concurrently");
+      return { ...next };
     });
   }
 
