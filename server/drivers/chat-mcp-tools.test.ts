@@ -1146,19 +1146,38 @@ describe("Chat MCP tool limit", () => {
       device: catalog(syntheticToolNames("phone", 23)),
     }));
     const signal = controllers.at(-1)!.signal;
-    expect(names).toHaveLength(127);
+    expect(names).toHaveLength(121);
     expect(names).toEqual(expect.arrayContaining(syntheticToolNames("agents_agent", 51)));
     expect(names).toEqual(expect.arrayContaining(CORE_COMPUTER.map((tool) => `computer_${tool}`)));
+    expect(names).toEqual(expect.arrayContaining(syntheticToolNames("composio_router", 14)));
     expect(names.slice(-3)).toEqual(["mcp_search_tools", "mcp_describe_tool", "mcp_call_tool"]);
-    expect(names.filter((name) => /^(?:data|email|device)_/.test(name))).toEqual([]);
+    expect(names.filter((name) => name.startsWith("data_"))).toHaveLength(5);
+    expect(names.filter((name) => name.startsWith("email_"))).toHaveLength(20);
+    expect(names.filter((name) => /^(?:browser|device)_/.test(name))).toEqual([]);
     expect(session.skipped).toEqual([]);
-    expect(session.trimmed).toEqual([{ server: "composio", listed: 13, of: 14 }, { server: "data", listed: 0, of: 5 }, { server: "email", listed: 0, of: 20 }, { server: "device", listed: 0, of: 23 }]);
-    expect(trimmedToolsNotice(session.trimmed)).toBe(`"composio" listed 13 of 14 tools, "data" listed 0 of 5 tools, "email" listed 0 of 20 tools, "device" listed 0 of 23 tools up front this turn; the rest are reached through the tool search.`);
+    expect(session.trimmed).toEqual([{ server: "browser", listed: 0, of: 32 }, { server: "device", listed: 0, of: 23 }]);
+    expect(trimmedToolsNotice(session.trimmed)).toBe(`"browser" listed 0 of 32 tools, "device" listed 0 of 23 tools up front this turn; the rest are reached through the tool search.`);
     expect(trimmedToolsNotice([])).toBeUndefined();
     const found = JSON.parse((await session.execute("mcp_search_tools", { query: "phone 23" }, signal)).text);
     expect(found.matches.map((match: { name: string }) => match.name)).toContain("device_phone_23");
     await expect(session.execute("mcp_call_tool", { name: "device_phone_23", arguments: {} }, signal)).resolves.toEqual({ ok: true, text: "ran phone_23" });
-    await expect(session.execute("mcp_call_tool", { name: "composio_router_14", arguments: {} }, signal)).resolves.toEqual({ ok: true, text: "ran router_14" });
+    await expect(session.execute("mcp_call_tool", { name: "browser_agent_browser_1", arguments: {} }, signal)).resolves.toEqual({ ok: true, text: "ran agent_browser_1" });
+  });
+
+  it("keeps small configured servers like shell listed ahead of the built-in browser when the turn is crowded", async () => {
+    const { session, names } = await mount(windowsTurn(42, { custom: {
+      shell: catalog(syntheticToolNames("cmd", 4)),
+      codex: catalog(syntheticToolNames("codex", 5)),
+      jenkins: catalog(syntheticToolNames("job", 10)),
+    } }));
+    expect(names).toHaveLength(104);
+    expect(names).toEqual(expect.arrayContaining(syntheticToolNames("shell_cmd", 4)));
+    expect(names).toEqual(expect.arrayContaining(syntheticToolNames("codex_codex", 5)));
+    expect(names.filter((name) => name.startsWith("browser_"))).toEqual([]);
+    expect(session.budget.servers).toEqual([
+      { name: "shell", tools: 4, direct: true }, { name: "codex", tools: 5, direct: true }, { name: "jenkins", tools: 10, direct: true },
+    ]);
+    expect(session.trimmed).toEqual([{ server: "browser", listed: 0, of: 32 }]);
   });
 
   it("gives the agents server its whole list before a computer mounted ahead of it", async () => {
@@ -1171,18 +1190,18 @@ describe("Chat MCP tool limit", () => {
     } finally { warn.mockRestore(); }
   });
 
-  it("reaches a configured server that does not fit beside the built-ins through the tool search, leaving room for ask_user", async () => {
+  it("lists a configured server beside the built-ins when the built-in browser is no longer core, and searches one that still does not fit", async () => {
     const fits = await mount(windowsTurn(42, { custom: { notes: catalog(syntheticToolNames("note", 13)) } }));
     expect(fits.names).toHaveLength(127);
     expect(fits.session.skipped).toEqual([]);
     expect(fits.session.budget.servers).toEqual([{ name: "notes", tools: 13, direct: true }]);
-    const over = await mount(windowsTurn(42, { custom: { notes: catalog(syntheticToolNames("note", 14)) } }));
+    const over = await mount(windowsTurn(42, { custom: { notes: catalog(syntheticToolNames("note", 60)) } }));
     expect(over.names).toHaveLength(117);
     expect(over.names.slice(-3)).toEqual(["mcp_search_tools", "mcp_describe_tool", "mcp_call_tool"]);
     expect(over.session.skipped).toEqual([]);
     expect(over.session.trimmed).toEqual([]);
-    expect(over.session.budget).toEqual({ limit: 128, listed: 117, servers: [{ name: "notes", tools: 14, direct: false }] });
-    await expect(over.session.execute("mcp_call_tool", { name: "notes_note_14", arguments: {} }, new AbortController().signal)).resolves.toEqual({ ok: true, text: "ran note_14" });
+    expect(over.session.budget).toEqual({ limit: 128, listed: 117, servers: [{ name: "notes", tools: 60, direct: false }] });
+    await expect(over.session.execute("mcp_call_tool", { name: "notes_note_60", arguments: {} }, new AbortController().signal)).resolves.toEqual({ ok: true, text: "ran note_60" });
   });
 
   it("keeps room for the tool search when built-ins alone would fill the limit", async () => {
@@ -1687,29 +1706,30 @@ describe("Chat MCP tool limit, fairly shared", () => {
     } catch (error) { await closeRemotes(); throw error; }
   }
 
-  it("mounts one server for entries with the same address and sign-in, keeps the small connectors whole and searches the biggest", async () => {
+  it("mounts one server for entries with the same address and sign-in, keeps the small servers whole and searches the built-in browser", async () => {
     const { session, reason, controller, closeRemotes, names } = await customerTurn();
     try {
       expect(session.merged).toEqual([{ server: "reason", same: ["reason-2", "reason-3", "reason-4"] }]);
       expect(session.skipped).toEqual([]);
-      expect(session.trimmed).toEqual([]);
+      expect(session.trimmed).toEqual([{ server: "browser", listed: 0, of: 32 }]);
       expect(session.budget.servers).toEqual([
-        { name: "reason", tools: 12, direct: false }, { name: "executor-2", tools: 6, direct: true }, { name: "basicmemory", tools: 10, direct: true },
+        { name: "reason", tools: 12, direct: true }, { name: "executor-2", tools: 6, direct: true }, { name: "basicmemory", tools: 10, direct: true },
       ]);
       expect(names.length + 1).toBeLessThanOrEqual(128);
       expect(names).toEqual(expect.arrayContaining([...syntheticToolNames("basicmemory_memory", 10), "executor_2_skills", "mcp_search_tools", "mcp_call_tool"]));
-      expect(names.filter((name) => name.startsWith("reason"))).toEqual([]);
+      expect(names.filter((name) => name.startsWith("reason_"))).toHaveLength(12);
+      expect(names.filter((name) => name.startsWith("browser_"))).toEqual([]);
       expect(chatToolNotices(session)).toEqual([
         'MCP servers "reason-2", "reason-3" and "reason-4" connect to the same address with the same sign-in as "reason", so their tools are listed once, under "reason".',
       ]);
-      expect(toolLimitNotices(session)).toEqual(['To keep the tool list short, the tools of "reason" are reached through the tool search this turn.']);
+      expect(toolLimitNotices(session)).toEqual(['"browser" listed 0 of 32 tools up front this turn; the rest are reached through the tool search.']);
       const search = session.definitions.find((tool) => tool.function.name === "mcp_search_tools")!;
-      expect(search.function.description).toContain('the MCP servers "reason"');
-      const found = JSON.parse((await session.execute("mcp_search_tools", { query: "list payments" }, controller.signal)).text);
-      expect(found.matches[0].name).toBe("reason_payments_list");
+      expect(search.function.description).toContain('the MCP servers "browser"');
+      const found = JSON.parse((await session.execute("mcp_search_tools", { query: "agent_browser" }, controller.signal)).text);
+      expect(found.matches.map((match: { name: string }) => match.name)).toContain("browser_agent_browser_1");
       const call = { name: "reason_payments_list", arguments: { company_id: "biz_1" } };
-      expect(session.view("mcp_call_tool", call)).toMatchObject({ title: "reason_payments_list", input: { company_id: "biz_1" }, ask: true });
-      await expect(session.execute("mcp_call_tool", call, controller.signal)).resolves.toMatchObject({ ok: true, text: "remote execution recorded" });
+      expect(session.view("reason_payments_list", call.arguments)).toMatchObject({ title: "reason_payments_list", input: { company_id: "biz_1" }, ask: true });
+      await expect(session.execute("reason_payments_list", call.arguments, controller.signal)).resolves.toMatchObject({ ok: true, text: "remote execution recorded" });
       expect(reason.calls).toEqual([{ name: "payments_list", arguments: { company_id: "biz_1" } }]);
       expectProviderAccepts(session);
     } finally { await closeRemotes(); }
@@ -1734,8 +1754,9 @@ describe("Chat MCP tool limit, fairly shared", () => {
       const names = session.definitions.map((tool) => tool.function.name);
       expect(names.length).toBeLessThanOrEqual(115);
       expect(session.budget.limit).toBe(116);
-      expect(session.budget.servers.filter((server) => !server.direct).map((server) => server.name)).toEqual(["reason", "basicmemory"]);
-      await expect(session.execute("mcp_call_tool", { name: "basicmemory_memory_3", arguments: {} }, controller.signal)).resolves.toEqual({ ok: true, text: "ran memory_3" });
+      expect(session.budget.servers.filter((server) => !server.direct)).toEqual([]);
+      expect(session.trimmed).toEqual([{ server: "browser", listed: 0, of: 32 }]);
+      await expect(session.execute("mcp_call_tool", { name: "browser_agent_browser_3", arguments: {} }, controller.signal)).resolves.toEqual({ ok: true, text: "ran agent_browser_3" });
       await expect(session.execute("executor_2_search", { query: "issues" }, controller.signal)).resolves.toMatchObject({ ok: true });
     } finally { await closeRemotes(); }
   });

@@ -112,8 +112,9 @@ export function mcpExitStatus(code: number | null, signal: NodeJS.Signals | null
 /** Built-ins a turn can go on without, saying so. A turn can't run without the agents server, nor without a Local VM it
  * was given (mountChatTools `mustHave`). */
 const OPTIONAL_BUILT_INS: ReadonlySet<string> = new Set(["computer", "browser", "composio", OWN_APPS_SERVER, "data", "email", "device", "icloudcalendar"]);
-/** Built-ins always listed up front: what a computer-use turn acts through, and the connected apps' own search and run tools. */
-const CORE_BUILT_INS: ReadonlySet<string> = new Set(["computer", "browser", "composio", OWN_APPS_SERVER]);
+/** Built-ins always listed up front: the computer a computer-use turn acts through, and the connected apps' own
+ * search and run tools. The browser competes with configured servers in the menu. */
+const CORE_BUILT_INS: ReadonlySet<string> = new Set(["computer", "composio", OWN_APPS_SERVER]);
 /** Optional built-in stdio proxies eligible for cached lazy spawn (spawned only on first tools/call). */
 const LAZY_BUILT_INS: ReadonlySet<string> = new Set(["composio", OWN_APPS_SERVER]);
 

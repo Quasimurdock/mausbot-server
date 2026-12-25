@@ -90,7 +90,9 @@ const PROMPT_BUDGET_BASELINE: Record<string, number> = {
   "computer:vm-shared": 5560,
   "computer:box": 4034,
   "computer:vps": 4678,
-  "computer:local": 4987,
+  // +262 on purpose: public data, documentation, releases or API results go through a shell/HTTP request, not a browser.
+  // +206 on purpose: multi-file or pattern work goes in one shell command instead of a run of list_files, read_file or write_file calls.
+  "computer:local": 5455,
   "claude:direct-chat": 9676,
   "claude:setup-chat": 12072,
   "claude:volatile-note": 178,

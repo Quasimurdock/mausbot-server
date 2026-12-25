@@ -254,8 +254,8 @@ it.runIf(process.platform === "darwin")("on Auto, signs in in the bot's own brow
     await expect.poll(() => evidence().length, { timeout: 20_000 }).toBe(1);
     const [turn] = evidence();
     expect(turn.system).toContain("Two surfaces are mounted");
-    expect(turn.system).toContain("Web tasks → the built-in browser");
-    expect(turn.system).toContain("use, in this order: a connected app that does it, your built-in browser, a cloud computer if select_computer offers one");
+    expect(turn.system).toContain("Pages that need a sign-in, rendering or interaction → the built-in browser");
+    expect(turn.system).toContain("use, in this order: a connected app that does it; for public data, documentation, releases or API results, a direct HTTP request through a shell or HTTP tool when you have one (never open a browser or click through a page for data an HTTP request can return); your built-in browser for pages that need a sign-in, rendering or interaction; a cloud computer if select_computer offers one");
     const [filled] = answered(0, "fill_login");
     expect(filled.isError).toBeFalsy();
     expect(filled.content[0].text).toBe(`Filled the username and the password for ${USERNAME} on example.com and submitted it; the page is now https://example.com/invoices (“Invoices”). Check you are signed in.`);

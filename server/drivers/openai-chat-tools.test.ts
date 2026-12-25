@@ -1827,14 +1827,14 @@ describe("a turn with the person's Windows computer, the built-in browser and th
       expect(await f.completed()).toMatchObject({ ok: true });
     } finally { console.warn = warn; }
     const names = f.requests[0].tools!.map((tool) => tool.function.name);
-    expect(names).toHaveLength(128);
+    expect(names).toHaveLength(125);
     expect(names.at(-1)).toBe("ask_user");
     expect(f.recorder.events.filter((event) => event.type === "runtime.notice" || event.type === "runtime.error")).toEqual([]);
   });
 
   it("says which tools the search holds only when the model calls one of them directly, once per turn", async () => {
     const f = await fixture((_body, response, round) => {
-      if (round === 1 || round === 2) sse(response, [chunk({ tool_calls: [toolCall("device_phone_1", "{}", `call-${round}`)] }, "tool_calls")]);
+      if (round === 1 || round === 2) sse(response, [chunk({ tool_calls: [toolCall("browser_agent_browser_1", "{}", `call-${round}`)] }, "tool_calls")]);
       else answer(response);
     });
     const warn = console.warn;
@@ -1843,14 +1843,14 @@ describe("a turn with the person's Windows computer, the built-in browser and th
       await f.start({ integrations: integrations(51, { composio: catalog(syntheticToolNames("router", 14)), device: catalog(syntheticToolNames("phone", 23)) }) });
       await f.completed();
     } finally { console.warn = warn; }
-    expect(f.requests[0].tools!.map((tool) => tool.function.name)).not.toContain("device_phone_1");
+    expect(f.requests[0].tools!.map((tool) => tool.function.name)).not.toContain("browser_agent_browser_1");
     expect(f.recorder.events.filter((event) => event.type === "runtime.notice").map((event) => (event as { message: string }).message))
-      .toEqual([`"composio" listed 13 of 14 tools, "data" listed 0 of 5 tools, "device" listed 0 of 23 tools up front this turn; the rest are reached through the tool search.`]);
+      .toEqual([`"browser" listed 0 of 32 tools up front this turn; the rest are reached through the tool search.`]);
   });
 
   it("says which tools the search holds when the model calls one of them directly with malformed arguments", async () => {
     const f = await fixture((_body, response, round) => {
-      if (round === 1) sse(response, [chunk({ tool_calls: [toolCall("device_phone_1", "{")] }, "tool_calls")]);
+      if (round === 1) sse(response, [chunk({ tool_calls: [toolCall("browser_agent_browser_1", "{")] }, "tool_calls")]);
       else answer(response);
     });
     const warn = console.warn;
@@ -1864,13 +1864,13 @@ describe("a turn with the person's Windows computer, the built-in browser and th
 
   it("reaches a configured server past the limit through the tool search, says so in one line, and keeps the bot's tool budget", async () => {
     const f = await fixture((_body, response) => answer(response));
-    await f.start({ botId: "mira", integrations: integrations(42, { custom: { notes: catalog(syntheticToolNames("note", 14)) } }) });
+    await f.start({ botId: "mira", integrations: integrations(42, { custom: { notes: catalog(syntheticToolNames("note", 60)) } }) });
     expect(await f.completed()).toMatchObject({ ok: true });
     const names = f.requests[0].tools!.map((tool) => tool.function.name);
     expect(names).toHaveLength(118);
     expect(names.slice(-4)).toEqual(["mcp_search_tools", "mcp_describe_tool", "mcp_call_tool", "ask_user"]);
     expect(f.recorder.events.filter((event) => event.type === "runtime.notice")).toEqual([]);
-    expect(toolBudgetOf("mira")).toEqual({ limit: 128, listed: 117, servers: [{ name: "notes", tools: 14, direct: false }] });
+    expect(toolBudgetOf("mira")).toEqual({ limit: 128, listed: 117, servers: [{ name: "notes", tools: 60, direct: false }] });
   });
 
   it("lists fewer tools once when the provider names a lower limit, learns it for the next turn, and runs the turn", async () => {
@@ -1882,19 +1882,19 @@ describe("a turn with the person's Windows computer, the built-in browser and th
     const warn = console.warn;
     console.warn = () => {};
     try {
-      await f.start({ botId: "ines", integrations: integrations(42, { custom: { notes: catalog(syntheticToolNames("note", 14)) } }) });
+      await f.start({ botId: "ines", integrations: integrations(42, { custom: { notes: catalog(syntheticToolNames("note", 60)) } }) });
       expect(await f.completed()).toMatchObject({ ok: true });
     } finally { console.warn = warn; }
-    expect(f.requests.map((request) => request.tools!.length)).toEqual([118, 110]);
+    expect(f.requests.map((request) => request.tools!.length)).toEqual([118, 86]);
     expect(f.requests[1].tools!.map((tool) => tool.function.name).slice(-4)).toEqual(["mcp_search_tools", "mcp_describe_tool", "mcp_call_tool", "ask_user"]);
     expect(f.recorder.events).toContainEqual(expect.objectContaining({ type: "runtime.notice",
       message: `To keep the tool list short, the tools of "notes" are reached through the tool search this turn.` }));
     expect(f.recorder.events.some((event) => event.type === "runtime.error")).toBe(false);
-    expect(toolBudgetOf("ines")).toMatchObject({ limit: 110, servers: [{ name: "notes", tools: 14, direct: false }] });
+    expect(toolBudgetOf("ines")).toMatchObject({ limit: 110, servers: [{ name: "notes", tools: 60, direct: false }] });
 
-    await f.start({ botId: "ines", integrations: integrations(42, { custom: { notes: catalog(syntheticToolNames("note", 14)) } }) });
+    await f.start({ botId: "ines", integrations: integrations(42, { custom: { notes: catalog(syntheticToolNames("note", 60)) } }) });
     await f.recorder.until((event) => event.type === "turn.completed" && f.requests.length === 3);
-    expect(f.requests[2].tools).toHaveLength(110);
+    expect(f.requests[2].tools).toHaveLength(86);
   });
 
   it("does not repeat the refit's lines when the model then calls a tool the search holds", async () => {
@@ -1909,11 +1909,11 @@ describe("a turn with the person's Windows computer, the built-in browser and th
     const warn = console.warn;
     console.warn = () => {};
     try {
-      await f.start({ botId: "noor", integrations: integrations(42, { custom: { notes: catalog(syntheticToolNames("note", 14)) } }) });
+      await f.start({ botId: "noor", integrations: integrations(42, { custom: { notes: catalog(syntheticToolNames("note", 60)) } }) });
       await f.completed();
     } finally { console.warn = warn; }
     expect(f.recorder.events.filter((event) => event.type === "runtime.notice").map((event) => (event as { message: string }).message))
-      .toEqual([`"composio" listed 4 of 7 tools, "data" listed 0 of 5 tools up front this turn; the rest are reached through the tool search.`,
+      .toEqual([`"browser" listed 0 of 32 tools up front this turn; the rest are reached through the tool search.`,
         `To keep the tool list short, the tools of "notes" are reached through the tool search this turn.`]);
   });
 });

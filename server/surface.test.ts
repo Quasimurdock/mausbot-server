@@ -232,7 +232,8 @@ describe("surfacePrompt", () => {
   it("names both surfaces and splits the work when both are mounted", () => {
     const text = surfacePrompt({ computer: "cloud", browser: true });
     expect(text).toMatch(/Two surfaces are mounted/);
-    expect(text).toMatch(/Web tasks → the built-in browser/);
+    expect(text).toMatch(/Public data, documentation, releases or API results → a direct HTTP request/);
+    expect(text).toMatch(/Pages that need a sign-in, rendering or interaction → the built-in browser/);
     expect(text).toMatch(/Desktop apps, files and shell → the cloud computer tools/);
     expect(text).not.toMatch(/Pick one surface for a task and stay on it/);
     expect(text).toContain("one task can use each for its own part (for example a website in the built-in browser and a desktop app or file on the computer) without asking anyone to switch");
@@ -266,15 +267,17 @@ describe("surfacePrompt", () => {
 
   it("on the person's own computer, sends web work to a connected app first, then the bot's own browser, and their screen last", () => {
     const beside = surfacePrompt({ computer: "local", browser: true });
-    expect(beside).toMatch(/Web tasks → the built-in browser/);
+    expect(beside).toMatch(/Public data, documentation, releases or API results → a direct HTTP request/);
+    expect(beside).toMatch(/Pages that need a sign-in, rendering or interaction → the built-in browser/);
+    expect(beside).toMatch(/Desktop apps, files and shell → this computer tools/);
     expect(beside).toContain("This computer is the person's own: their screen, their apps and the browsers they are signed in to.");
-    expect(beside).toContain("use, in this order: a connected app that does it, your built-in browser, a cloud computer if select_computer offers one.");
+    expect(beside).toContain("use, in this order: a connected app that does it; for public data, documentation, releases or API results, a direct HTTP request through a shell or HTTP tool when you have one (never open a browser or click through a page for data an HTTP request can return); your built-in browser for pages that need a sign-in, rendering or interaction; a cloud computer if select_computer offers one.");
     expect(beside).toContain("Use their own browser or screen only when the task needs their own signed-in session and nothing else works.");
     expect(beside).toContain("OpenMausBot asks them once whether you may, at every approval level except Full access");
     expect(beside).toContain("never mention DevTools, CDP, debugging ports, profiles, grants, binding, attaching, endpoints or drivers");
     const alone = surfacePrompt({ computer: "local", browser: false });
     expect(alone).not.toMatch(/web pages included/);
-    expect(alone).toContain("use, in this order: a connected app that does it, web search and fetching pages, a cloud computer if select_computer offers one.");
+    expect(alone).toContain("use, in this order: a connected app that does it; for public data, documentation, releases or API results, a direct HTTP request through a shell or HTTP tool when you have one (never open a browser or click through a page for data an HTTP request can return); web search and fetching pages for anything else; a cloud computer if select_computer offers one.");
     expect(alone).toContain("Use their own browser or screen only when the task needs their own signed-in session");
     // Other computers are the bot's own: their wording is unchanged.
     expect(surfacePrompt({ computer: "vm", browser: false })).not.toContain("the person's own");
