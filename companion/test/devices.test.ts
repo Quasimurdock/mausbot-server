@@ -2,6 +2,7 @@ import { mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:f
 import { join } from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { provisionDevice } from "../src/gateway/provision.ts";
 import { DATA_DIR } from "../src/state.ts";
 import {
   bearerToken,
@@ -76,6 +77,19 @@ describe("DeviceRegistry", () => {
   it("survives a restart", () => {
     const { token } = pair(new DeviceRegistry());
     expect(new DeviceRegistry().authenticate(token)).not.toBeNull();
+  });
+
+  it("keeps paired phones working when a web identity is provisioned beside them", () => {
+    const file = join(DATA_DIR, "devices.json");
+    const registry = new DeviceRegistry();
+    const phone = pair(registry, "iPhone");
+    const web = provisionDevice({ name: "Chrome on the laptop", file });
+    if (!web.ok) throw new Error(web.error);
+
+    const reloaded = new DeviceRegistry();
+    expect(reloaded.count()).toBe(2);
+    expect(reloaded.authenticate(phone.token)?.name).toBe("iPhone");
+    expect(reloaded.authenticate(web.device.token)?.lastPlatform).toBe("web");
   });
 
   it("completes a record that is missing its labels", () => {
