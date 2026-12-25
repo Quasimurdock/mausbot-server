@@ -5,6 +5,7 @@ import { createHash, randomBytes, randomInt, randomUUID, timingSafeEqual } from 
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
+import { platformLabel, type PlatformLabel } from "./e2e/platform.ts";
 import { DATA_DIR, ensureDataDir, writeFileAtomic } from "./state.ts";
 
 export interface DeviceRecord {
@@ -24,6 +25,9 @@ export interface DeviceRecord {
   routes: DeviceRoutes;
   /** First end-to-end encrypted session. From then on its token is refused on the plain listener. */
   e2eAt?: number;
+  /** The platform its last session reported in `payload1.app`. Display only — it never decides what the device may
+   * do — and written only when it changes. */
+  lastPlatform?: PlatformLabel;
 }
 
 export type DeviceRoutes = "any" | "local";
@@ -96,6 +100,12 @@ export function cleanDeviceName(raw: unknown): string {
 const timestamp = (value: unknown, fallback: number): number =>
   typeof value === "number" && Number.isFinite(value) && value > 0 ? value : fallback;
 
+/** A platform we still recognise. Anything else is dropped on load, so a hand-edited devices.json cannot put
+ * arbitrary text where a badge is rendered. */
+const PLATFORM_LABELS: readonly PlatformLabel[] = ["web", "desktop", "ios", "android", "unknown"];
+const isPlatformLabel = (value: unknown): value is PlatformLabel =>
+  typeof value === "string" && (PLATFORM_LABELS as readonly string[]).includes(value);
+
 /** `lastSeenAt` falls back to `createdAt`: a device not heard from since
  * pairing was last seen when it paired. */
 function normalizeDevice(record: Partial<DeviceRecord> & { id: string; tokenHash: string }): DeviceRecord {
@@ -109,6 +119,7 @@ function normalizeDevice(record: Partial<DeviceRecord> & { id: string; tokenHash
     cloudDesktopAccess: record.cloudDesktopAccess === true,
     browserControlAccess: record.browserControlAccess === true,
     routes: record.routes === "local" ? "local" : "any",
+    ...(isPlatformLabel(record.lastPlatform) ? { lastPlatform: record.lastPlatform } : {}),
     ...(typeof record.e2eAt === "number" && record.e2eAt > 0 ? { e2eAt: record.e2eAt } : {}),
   };
 }
@@ -459,6 +470,25 @@ export class DeviceRegistry {
     } catch {
       // Kept in memory; the next successful write saves it.
     }
+  }
+
+  /** What the session said it was (`payload1.app`), for a badge only: it is untrusted text and never an
+   * authorisation. Written only when the label changes, and never overwritten by a session that reports nothing
+   * usable, so a reconnect loop does not rewrite devices.json and an older client cannot erase what a newer one said. */
+  notePlatform(id: string, app: unknown): boolean {
+    const device = this.devices.find((candidate) => candidate.id === id);
+    if (!device) return false;
+    const label = platformLabel(app);
+    if (label === device.lastPlatform) return false;
+    if (label === "unknown" && device.lastPlatform !== undefined) return false;
+    device.lastPlatform = label;
+    try {
+      this.persist();
+    } catch {
+      // Kept in memory; the next successful write saves it.
+    }
+    this.changed();
+    return true;
   }
 
   /** Per device, so one phone does not inherit another's permission. */

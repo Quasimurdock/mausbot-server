@@ -30,6 +30,8 @@ export interface E2EDevices {
   pairingWindows(): readonly ({ token: string } | { tokenHash: string })[];
   confirm(id: string): void;
   markE2E(id: string): void;
+  /** What the session said it was, for a badge only. */
+  notePlatform(id: string, app: unknown): boolean;
 }
 
 const windowHash = (window: { token: string } | { tokenHash: string }): Buffer | null =>
@@ -173,11 +175,13 @@ export class E2ERegistry {
       staticKey: key,
       candidates: () => this.candidates(transportByte),
       connectOrigin: () => connectOrigin(live.context),
-      opened: (peer) => {
+      opened: (peer, payload1) => {
         live.context.peer = peer;
         this.#live.add(live);
         if (peer.kind === "device") {
           this.#devices.confirm(peer.id);
+          // What it says it is, for the device's badge only: payload1.app never decides what it may do.
+          this.#devices.notePlatform(peer.id, payload1.app);
           return this.#devices.markE2E(peer.id);
         }
         if (transportByte === TRANSPORT_RELAY) live.pairingAdmission = peer.admHash;
