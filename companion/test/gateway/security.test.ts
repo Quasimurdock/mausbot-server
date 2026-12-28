@@ -496,7 +496,7 @@ function assertNoNeedles(label: string, data: string | Buffer, needles: readonly
   });
 }
 
-function captureStream(stream: typeof process.stdout, sink: string[]): () => void {
+function captureStream(stream: NodeJS.WriteStream, sink: string[]): () => void {
   const original = stream.write;
   const wrapper = ((chunk: string | Uint8Array, encodingOrCallback?: unknown, callback?: unknown): boolean => {
     sink.push(typeof chunk === "string" ? chunk : Buffer.from(chunk).toString("utf8"));
@@ -736,7 +736,7 @@ describe("GW-701 cross-tenant isolation", () => {
         for (const headers of [
           { authorization: `Bearer ${direction.foreign}` },
           { cookie: `${COOKIE_NAME}=${direction.foreign}` },
-        ]) {
+        ] as Array<Record<string, string>>) {
           const reply = await edgeRequest(direction.target.port, "/api/health", headers);
           expect([401, 403], direction.label).toContain(reply.status);
           expect(reply.body.toString(), direction.label).toBe('{"error":"unauthorized"}');

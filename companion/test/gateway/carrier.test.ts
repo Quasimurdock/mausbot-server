@@ -287,10 +287,10 @@ const carrierTrail = (statuses: GatewayStatus[]): CarrierPhase[] => {
   return trail;
 };
 
-async function open(harness: ReturnType<typeof harness>, attempt: number): Promise<FakeSession> {
+async function open(fake: ReturnType<typeof harness>, attempt: number): Promise<FakeSession> {
   const session = new FakeSession();
-  harness.attempts[attempt]!.resolve(session);
-  await harness.clock.advance(0);
+  fake.attempts[attempt]!.resolve(session);
+  await fake.clock.advance(0);
   return session;
 }
 

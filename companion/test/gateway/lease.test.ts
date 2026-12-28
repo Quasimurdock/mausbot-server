@@ -90,15 +90,15 @@ const makeHost = (options: {
   const stats: HostStats = { warm: 0, start: [], stop: [], credentials: 0, dials: 0 };
   // `start` is the only action that injects credentials and dials the origin; `warm` only ensures an empty sandbox.
   const actions: OwnerActions = {
-    warm: (identityId) => {
+    warm: async (identityId) => {
       stats.warm += 1;
-      return provider.ensure(spec(`${identityId}${WARM_SUFFIX}`));
+      await provider.ensure(spec(`${identityId}${WARM_SUFFIX}`));
     },
-    start: (identityId, epoch) => {
+    start: async (identityId, epoch) => {
       stats.start.push({ epoch });
       stats.credentials += 1;
       stats.dials += 1;
-      return provider.ensure(spec(identityId));
+      await provider.ensure(spec(identityId));
     },
     stop: (identityId, epoch) => {
       stats.stop.push({ epoch });
