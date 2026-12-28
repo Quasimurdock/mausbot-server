@@ -16,32 +16,35 @@ const HARD_CAP = 2000;
 const LISTED_FROM = 1000;
 
 const LINES: Record<string, number> = {
-  "server/index.ts": 14406, // fork: context-management request preparation, settings routes and usage booking
-  "src/state/store.tsx": 3201,
-  "electron/main.mjs": 2999,
+  "server/index.ts": 14332, // fork: context-management request preparation, settings routes and usage booking
+  "src/state/store.tsx": 3168,
+  "electron/main.mjs": 2998,
   "electron/home-window.node-test.mjs": 1013,
-  "server/store.ts": 2227,
-  "src/components/Sidebar.tsx": 1593,
+  "server/store.ts": 2220,
+  "src/components/Sidebar.tsx": 1579,
   "server/drivers/claude.ts": 1771,
-  "server/drivers/acp/core.ts": 1512,
+  "server/drivers/acp/core.ts": 1511,
   "server/drivers/codex.ts": 1551,
   "server/drivers/openai-chat.ts": 1013, // fork: tool-result folding and length-cut shrink/retry live in the OpenAI-compatible turn loop; candidate for extraction.
-  "server/routines.ts": 1514,
+  "server/routines.ts": 1511,
   "src/components/ComputerPanel.tsx": 1763,
   "src/components/RoutineCalendarPage.tsx": 1397,
-  "server/config.ts": 1191, // fork: context.manage schema and normalization
-  "src/components/ChatView.tsx": 1010,
-  "server/routine-requests.ts": 1441,
+  "server/config.ts": 1179, // fork: context.manage schema and normalization
+  "src/components/ChatView.tsx": 1000,
+  "server/routine-requests.ts": 1427,
   "src/components/LocalComputerSection.tsx": 1310,
   "src/components/CursorAvatar.tsx": 1037,
-  "server/skills.ts": 1336,
-  "server/vps-computer.ts": 1280,
+  "server/skills.ts": 1312,
+  "companion/src/gateway/state-db.ts": 1199, // fork: the gateway state store (GW-601) keeps CAS, epoch and backup together
+  "companion/src/gateway/host-agent.ts": 1089, // fork: the per-host mTLS agent and remote sandbox provider (GW-602)
+  "server/vps-computer.ts": 1220,
   "scripts/mcp-server.ts": 1295,
   "server/boat.ts": 1198,
   "server/container-computer.ts": 1139,
   "src/components/PhoneSetupFlow.tsx": 1082,
-  "server/cli.ts": 1052,
+  "server/cli.ts": 1037,
   "server/meetings/meetbot.ts": 1047,
+  "server/routes/bot-messages.ts": 1004, // fork + upstream: context.manage usage booking and retry receipts both land in the message routes
   "server/request-auth.ts": 1001, // Request authentication chain: session, loopback and service-token scoping all resolve through one shared gate.
   "server/browser/viewers/core.ts": 1005, // Held-away-viewer screencast frame pipeline: viewer policy, buffer accounting and the cast lifecycle share per-frame state.
   "packages/phone-protocol/src/wire.ts": 1002, // The driver wire contract: one shared file keeps every request and reply shape together.

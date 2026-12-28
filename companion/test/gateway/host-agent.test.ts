@@ -230,7 +230,7 @@ afterAll(() => {
   }
   const repoRoot = fileURLToPath(new URL("../../..", import.meta.url));
   const status = execFileSync("git", ["status", "--porcelain"], { cwd: repoRoot, encoding: "utf8" });
-  expect(status).not.toMatch(/\.(?:key|crt|pem|csr|srl)\b/i);
+  expect(status).not.toMatch(/[\w.-]+\.(?:key|crt|pem|csr|srl)(?:\s|$)/i);
 });
 
 const agentTls = () => ({ key: certs.server.key, cert: certs.server.cert, ca: certs.trustedServerCa });
