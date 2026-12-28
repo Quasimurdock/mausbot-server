@@ -20,6 +20,7 @@ import {
   type DesiredState,
   type DesiredStateBackend,
 } from "./reconcile.ts";
+import type { SandboxLimits } from "./limits.ts";
 import { sandboxName, type SandboxSpec, type SandboxState } from "./sandbox.ts";
 
 export const SCHEMA_VERSION = 1;
@@ -171,6 +172,7 @@ function parseSpec(raw: unknown, identityId: string): SandboxSpec | null {
     edgePort: typeof r.edgePort === "number" ? r.edgePort : 0,
     ...(typeof r.cpus === "number" ? { cpus: r.cpus } : {}),
     ...(typeof r.memoryMb === "number" ? { memoryMb: r.memoryMb } : {}),
+    ...(r.limits !== undefined ? { limits: r.limits as SandboxLimits } : {}),
   };
   try {
     return validateSpec(identityId, spec);

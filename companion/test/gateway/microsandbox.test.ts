@@ -72,10 +72,14 @@ describe("createArgs", () => {
     expect(joined).toContain("--no-net");
   });
 
-  it("omits resource flags when they are not set", () => {
+  it("applies the GW-702 default limits when the spec does not set them", () => {
     const args = createArgs(spec());
-    expect(args).not.toContain("-c");
-    expect(args).not.toContain("-m");
+    expect(args[args.indexOf("-c") + 1]).toBe("1");
+    expect(args[args.indexOf("-m") + 1]).toBe("512M");
+    expect(args[args.indexOf("--root-disk") + 1]).toBe("2048M");
+    expect(args[args.indexOf("--max-tcp-connections") + 1]).toBe("128");
+    expect(args[args.indexOf("--net-egress-bandwidth") + 1]).toBe("10000K");
+    expect(args[args.indexOf("--net-ingress-bandwidth") + 1]).toBe("10000K");
   });
 });
 

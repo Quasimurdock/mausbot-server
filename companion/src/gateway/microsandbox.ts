@@ -14,6 +14,7 @@ import {
   type EnrollmentBundleProvider,
 } from "./inject.ts";
 import { msbRunner, type CommandRunner } from "./inject-msb.ts";
+import { limitsForSpec } from "./limits.ts";
 import {
   egressRules,
   IDENTITY_LABEL,
@@ -67,8 +68,9 @@ export function mapState(raw: string | undefined): SandboxState {
 
 /**
  * The argv for one create. Read it top to bottom as the policy:
- * fixed image, deterministic name, our label, **no network by default**, then exactly the egress allowlist, and the
- * edge port published to loopback only.
+ * fixed image, deterministic name, our label, **no network by default**, then exactly the egress allowlist, the
+ * edge port published to loopback only, and the sandbox resource limits (DEFAULT_SANDBOX_LIMITS when the spec does
+ * not declare them).
  *
  * `spec.image` must be a fully qualified reference already in the runtime's cache. A bare Docker Hub name
  * (`alpine:latest`) makes `msb` try that registry, and where Docker Hub is unreachable it waits with no output
@@ -89,8 +91,13 @@ export function createArgs(spec: SandboxSpec, bindHost = "127.0.0.1"): string[] 
     "-p",
     `${bindHost}:${spec.edgePort}:${spec.edgePort}`,
   ];
-  if (spec.cpus && spec.cpus > 0) args.push("-c", String(spec.cpus));
-  if (spec.memoryMb && spec.memoryMb > 0) args.push("-m", `${spec.memoryMb}M`);
+  const limits = limitsForSpec(spec);
+  args.push("-c", String(limits.cpus));
+  args.push("-m", `${limits.memoryMb}M`);
+  args.push("--root-disk", `${limits.diskMb}M`);
+  args.push("--max-tcp-connections", String(limits.maxConnections));
+  args.push("--net-egress-bandwidth", `${limits.bandwidthKbps}K`);
+  args.push("--net-ingress-bandwidth", `${limits.bandwidthKbps}K`);
   return args;
 }
 

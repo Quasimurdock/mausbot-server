@@ -19,6 +19,7 @@ import type { Socket } from "node:net";
 import type { PeerCertificate, SecureContextOptions, TLSSocket } from "node:tls";
 import { urlToHttpOptions } from "node:url";
 
+import { parseSandboxLimits, SandboxLimitError, type SandboxLimits } from "./limits.ts";
 import {
   sandboxName,
   type SandboxInfo,
@@ -167,7 +168,7 @@ const MAX_MEMORY_MB = 1_048_576;
 const IDENTITY_LABEL_MAX = 48;
 const SANDBOX_NAME_PATTERN = /^omb-gw-[0-9a-f]{12}$/;
 
-const SPEC_FIELDS: ReadonlySet<string> = new Set(["identityId", "image", "egress", "edgePort", "cpus", "memoryMb"]);
+const SPEC_FIELDS: ReadonlySet<string> = new Set(["identityId", "image", "egress", "edgePort", "cpus", "memoryMb", "limits"]);
 const EGRESS_FIELDS: ReadonlySet<string> = new Set(["host", "port"]);
 const NAME_FIELDS: ReadonlySet<string> = new Set(["name"]);
 function hasControlChar(value: string): boolean {
@@ -195,7 +196,7 @@ const defaultHostAgentLog: HostAgentLog = (event, fields = {}) => {
   process.stdout.write(`${JSON.stringify({ t: new Date().toISOString(), event, ...fields })}\n`);
 };
 
-type Validation<T> = { readonly ok: true; readonly value: T } | { readonly ok: false; readonly message: string };
+export type Validation<T> = { readonly ok: true; readonly value: T } | { readonly ok: false; readonly message: string };
 
 const accept = <T>(value: T): Validation<T> => ({ ok: true, value });
 const refuse = (message: string): Validation<never> => ({ ok: false, message });
@@ -229,7 +230,7 @@ function parseJsonBody(text: string): Validation<unknown> {
   }
 }
 
-function parseSpecBody(raw: unknown): Validation<SandboxSpec> {
+export function parseSpecBody(raw: unknown): Validation<SandboxSpec> {
   if (!isRecord(raw)) return refuse("request body must be a JSON object");
   const extra = unknownField(raw, SPEC_FIELDS);
   if (extra !== null) return refuse(`unknown field: ${describeKey(extra)}`);
@@ -285,6 +286,15 @@ function parseSpecBody(raw: unknown): Validation<SandboxSpec> {
     memoryMb = raw.memoryMb;
   }
 
+  let limits: SandboxLimits | undefined;
+  if (raw.limits !== undefined) {
+    try {
+      limits = parseSandboxLimits(raw.limits);
+    } catch (error) {
+      return refuse(error instanceof SandboxLimitError ? error.message : "limits are invalid");
+    }
+  }
+
   return accept({
     identityId,
     image,
@@ -292,6 +302,7 @@ function parseSpecBody(raw: unknown): Validation<SandboxSpec> {
     edgePort,
     ...(cpus !== undefined ? { cpus } : {}),
     ...(memoryMb !== undefined ? { memoryMb } : {}),
+    ...(limits !== undefined ? { limits } : {}),
   });
 }
 

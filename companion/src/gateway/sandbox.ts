@@ -6,6 +6,8 @@
 // gVisor/Kata) be added later without touching reconcile.
 import { createHash } from "node:crypto";
 
+import { limitsForSpec, SandboxLimitError, type SandboxLimits } from "./limits.ts";
+
 /**
  * `starting` is the window between "created" and "answering on its edge port"; a VM that crashed or refused to boot
  * is `failed` and stays there until something removes it. `missing` is the only state no provider call can produce.
@@ -28,8 +30,29 @@ export interface SandboxSpec {
   readonly egress: { readonly host: string; readonly port: number };
   /** The guest port the edge proxy connects to; also published on the host's loopback. */
   readonly edgePort: number;
+  /** Declarative per-sandbox limits (GW-702); providers resolve omitted fields with limitsForSpec(). */
+  readonly limits?: SandboxLimits;
+  /** Pre-GW-702 single-field overrides; kept so specs written before limits existed still validate. */
   readonly cpus?: number;
   readonly memoryMb?: number;
+}
+
+/** What a sandbox is consuming right now, in the units its limits are declared in. */
+export interface SandboxUsage {
+  readonly connections: number;
+  readonly bandwidthKbps: number;
+  readonly cpus: number;
+  readonly memoryMb: number;
+  readonly diskMb: number;
+}
+
+export interface SandboxHealth {
+  readonly name: string;
+  readonly state: SandboxState;
+  /** The gateway process is alive; one sandbox's saturation must never turn another sandbox unhealthy. */
+  readonly ok: boolean;
+  /** Every declared limit of this sandbox is fully consumed. */
+  readonly saturated: boolean;
 }
 
 export interface SandboxInfo {
@@ -106,10 +129,28 @@ export interface FakeSandboxOptions {
  * fails, a start that refuses, a VM that boots without a reachable port, and a crash (`crash()`). Nothing here waits
  * on real time unless a test asks it to.
  */
+interface FakeSandboxEntry {
+  spec: SandboxSpec;
+  state: SandboxState;
+  detail?: string;
+  limits: SandboxLimits;
+  usage: MutableSandboxUsage;
+}
+
+type MutableSandboxUsage = { -readonly [K in keyof SandboxUsage]: SandboxUsage[K] };
+
+const emptyUsage = (): MutableSandboxUsage => ({
+  connections: 0,
+  bandwidthKbps: 0,
+  cpus: 0,
+  memoryMb: 0,
+  diskMb: 0,
+});
+
 export class FakeSandboxProvider implements SandboxProvider {
   readonly calls: { op: string; name: string }[] = [];
   private readonly options: FakeSandboxOptions;
-  private readonly sandboxes = new Map<string, { spec: SandboxSpec; state: SandboxState; detail?: string }>();
+  private readonly sandboxes = new Map<string, FakeSandboxEntry>();
 
   constructor(options: FakeSandboxOptions = {}) {
     this.options = options;
@@ -118,15 +159,16 @@ export class FakeSandboxProvider implements SandboxProvider {
   async ensure(spec: SandboxSpec): Promise<SandboxInfo> {
     const name = sandboxName(spec.identityId);
     this.calls.push({ op: "ensure", name });
+    const limits = limitsForSpec(spec);
     const existing = this.sandboxes.get(name);
     if (existing?.state === "running" || existing?.state === "starting") return this.info(name);
     if (existing?.state === "stopped") return this.start(name);
     if (this.options.failCreate) {
-      this.sandboxes.set(name, { spec, state: "failed", detail: this.options.failCreate });
+      this.sandboxes.set(name, { spec, state: "failed", detail: this.options.failCreate, limits, usage: emptyUsage() });
       return this.info(name);
     }
     if (this.options.createDelayMs) await (this.options.delay ?? sleep)(this.options.createDelayMs);
-    this.sandboxes.set(name, { spec, state: "running" });
+    this.sandboxes.set(name, { spec, state: "running", limits, usage: emptyUsage() });
     return this.info(name);
   }
 
@@ -141,6 +183,7 @@ export class FakeSandboxProvider implements SandboxProvider {
     }
     entry.state = "running";
     entry.detail = undefined;
+    entry.usage = emptyUsage();
     return this.info(name);
   }
 
@@ -188,6 +231,116 @@ export class FakeSandboxProvider implements SandboxProvider {
     return [...this.sandboxes.keys()].sort();
   }
 
+  limitsOf(name: string): SandboxLimits | null {
+    return this.sandboxes.get(name)?.limits ?? null;
+  }
+
+  usage(name: string): SandboxUsage {
+    return { ...this.running(name).usage };
+  }
+
+  /** Opens one browser connection inside this sandbox; over maxConnections it is a typed limit error. */
+  connect(name: string): number {
+    const entry = this.running(name);
+    const next = entry.usage.connections + 1;
+    if (next > entry.limits.maxConnections) {
+      throw this.exhausted(name, "connections_exhausted", "maxConnections", entry.limits.maxConnections, next);
+    }
+    entry.usage.connections = next;
+    return next;
+  }
+
+  disconnect(name: string): void {
+    const entry = this.sandboxes.get(name);
+    if (entry && entry.usage.connections > 0) entry.usage.connections -= 1;
+  }
+
+  /** Adds bandwidth demand for this sandbox; past its bandwidth limit it is a typed limit error. */
+  useBandwidth(name: string, kbps: number): void {
+    const entry = this.running(name);
+    if (!Number.isFinite(kbps) || kbps <= 0) {
+      throw new SandboxLimitError("invalid_limit", "bandwidthKbps", "bandwidth demand must be a positive number");
+    }
+    const demand = entry.usage.bandwidthKbps + kbps;
+    if (demand > entry.limits.bandwidthKbps) {
+      throw this.exhausted(name, "bandwidth_exhausted", "bandwidthKbps", entry.limits.bandwidthKbps, demand);
+    }
+    entry.usage.bandwidthKbps = demand;
+  }
+
+  useResources(name: string, use: Partial<Pick<SandboxLimits, "cpus" | "memoryMb" | "diskMb">>): void {
+    const entry = this.running(name);
+    const add = { cpus: use.cpus ?? 0, memoryMb: use.memoryMb ?? 0, diskMb: use.diskMb ?? 0 };
+    for (const field of ["cpus", "memoryMb", "diskMb"] as const) {
+      if (!Number.isFinite(add[field]) || add[field] < 0) {
+        throw new SandboxLimitError("invalid_limit", field, field + " demand must be a non-negative number");
+      }
+    }
+    const next = {
+      cpus: entry.usage.cpus + add.cpus,
+      memoryMb: entry.usage.memoryMb + add.memoryMb,
+      diskMb: entry.usage.diskMb + add.diskMb,
+    };
+    if (next.cpus > entry.limits.cpus) {
+      throw this.exhausted(name, "cpu_exhausted", "cpus", entry.limits.cpus, next.cpus);
+    }
+    if (next.memoryMb > entry.limits.memoryMb) {
+      throw this.exhausted(name, "memory_exhausted", "memoryMb", entry.limits.memoryMb, next.memoryMb);
+    }
+    if (next.diskMb > entry.limits.diskMb) {
+      throw this.exhausted(name, "disk_exhausted", "diskMb", entry.limits.diskMb, next.diskMb);
+    }
+    entry.usage.cpus = next.cpus;
+    entry.usage.memoryMb = next.memoryMb;
+    entry.usage.diskMb = next.diskMb;
+  }
+
+  /** Drives this sandbox's usage to every declared limit, like a greedy tenant, leaving other sandboxes untouched. */
+  saturate(name: string): void {
+    const entry = this.running(name);
+    entry.usage = {
+      connections: entry.limits.maxConnections,
+      bandwidthKbps: entry.limits.bandwidthKbps,
+      cpus: entry.limits.cpus,
+      memoryMb: entry.limits.memoryMb,
+      diskMb: entry.limits.diskMb,
+    };
+  }
+
+  resetUsage(name: string): void {
+    const entry = this.sandboxes.get(name);
+    if (entry) entry.usage = emptyUsage();
+  }
+
+  health(name: string): SandboxHealth {
+    const entry = this.sandboxes.get(name);
+    if (!entry) return { name, state: "missing", ok: false, saturated: false };
+    return { name, state: entry.state, ok: entry.state === "running", saturated: isSaturated(entry) };
+  }
+
+  private running(name: string): FakeSandboxEntry {
+    const entry = this.sandboxes.get(name);
+    if (!entry) throw new Error("sandbox " + name + " is missing");
+    if (entry.state !== "running") throw new Error("sandbox " + name + " is " + entry.state);
+    return entry;
+  }
+
+  private exhausted(
+    name: string,
+    code: "connections_exhausted" | "bandwidth_exhausted" | "cpu_exhausted" | "memory_exhausted" | "disk_exhausted",
+    resource: keyof SandboxLimits,
+    limit: number,
+    demand: number,
+  ): SandboxLimitError {
+    return new SandboxLimitError(
+      code,
+      resource,
+      "sandbox " + name + ": " + resource + " exhausted (limit " + limit + ", demand " + demand + ")",
+      limit,
+      demand,
+    );
+  }
+
   private info(name: string): SandboxInfo {
     const entry = this.sandboxes.get(name);
     if (!entry) return { name, state: "missing", edge: null, detail: "not found" };
@@ -198,6 +351,16 @@ export class FakeSandboxProvider implements SandboxProvider {
     const detail = edge === null && entry.state === "running" ? "edge port not published" : entry.detail;
     return { name, state: entry.state, edge, ...(detail ? { detail } : {}) };
   }
+}
+
+function isSaturated(entry: FakeSandboxEntry): boolean {
+  return (
+    entry.usage.connections >= entry.limits.maxConnections &&
+    entry.usage.bandwidthKbps >= entry.limits.bandwidthKbps &&
+    entry.usage.cpus >= entry.limits.cpus &&
+    entry.usage.memoryMb >= entry.limits.memoryMb &&
+    entry.usage.diskMb >= entry.limits.diskMb
+  );
 }
 
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
