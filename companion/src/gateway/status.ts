@@ -43,6 +43,18 @@ export const shortLabel = (identityId: string): string => sha256(`omb-gw id v1 $
 
 const escape = (value: string): string => value.replace(/\\/g, "\\\\").replace(/"/g, '\\"').replace(/\n/g, "\\n");
 
+/** GW-606 counters supplied by `GatewayMetrics`, already reduced to the label-safe numbers /metrics may show. */
+export interface GatewayMetricCounters {
+  /** 1 when this identity's sandbox is not ready (session not open), 0 when it is. */
+  readonly notReady?: number;
+  /** How many sandboxes the controller knows of that are not ready right now. */
+  readonly sandboxesNotReady?: number;
+  readonly restarts?: number;
+  readonly reconnects?: number;
+  readonly leaseSwitches?: number;
+  readonly alerts?: Readonly<Record<string, number>>;
+}
+
 export interface MetricsInput {
   readonly config: GatewayConfig;
   readonly status: GatewayStatus;
@@ -50,7 +62,11 @@ export interface MetricsInput {
   /** When the current session opened, for the age gauge. */
   readonly sessionAgeMs: number;
   readonly restartCount: number;
+  /** GW-606 counters; omitted fields fall back to the status and restart count above. */
+  readonly counters?: GatewayMetricCounters;
 }
+
+const ALERT_REASONS = ["not_ready_too_long"] as const;
 
 /** Prometheus text format. Labels are the short identity label and the app, both bounded and printable. */
 export function renderMetrics(input: MetricsInput): string {
@@ -58,16 +74,33 @@ export function renderMetrics(input: MetricsInput): string {
   const app = escape(input.config.app);
   const state = input.status.state;
   const carrier = input.status.carrier;
+  const counters = input.counters ?? {};
+  const notReady = counters.notReady ?? (state === "open" ? 0 : 1);
+  const sandboxesNotReady = counters.sandboxesNotReady ?? notReady;
+  const reconnects = counters.reconnects ?? input.status.reconnects;
+  const restarts = counters.restarts ?? input.restartCount;
+  const leaseSwitches = counters.leaseSwitches ?? 0;
+  const alertCounts = new Map<string, number>();
+  for (const reason of ALERT_REASONS) alertCounts.set(reason, 0);
+  for (const [reason, count] of Object.entries(counters.alerts ?? {})) {
+    if (typeof count === "number" && Number.isFinite(count)) alertCounts.set(reason, count);
+  }
   const lines = [
     "# HELP omb_gateway_session_up 1 when the host session is open.",
     "# TYPE omb_gateway_session_up gauge",
     `omb_gateway_session_up{identity="${id}",app="${app}"} ${state === "open" ? 1 : 0}`,
+    "# HELP omb_gateway_not_ready 1 when this identity's sandbox is not ready.",
+    "# TYPE omb_gateway_not_ready gauge",
+    `omb_gateway_not_ready{identity="${id}"} ${notReady}`,
+    "# HELP omb_gateway_sandboxes_not_ready Sandboxes the controller knows of that are not ready.",
+    "# TYPE omb_gateway_sandboxes_not_ready gauge",
+    `omb_gateway_sandboxes_not_ready ${sandboxesNotReady}`,
     "# HELP omb_gateway_state_info Current state as a labelled 1.",
     "# TYPE omb_gateway_state_info gauge",
     `omb_gateway_state_info{identity="${id}",state="${state}",carrier="${carrier}"} 1`,
     "# HELP omb_gateway_reconnects_total Sessions opened after the first one.",
     "# TYPE omb_gateway_reconnects_total counter",
-    `omb_gateway_reconnects_total{identity="${id}"} ${input.status.reconnects}`,
+    `omb_gateway_reconnects_total{identity="${id}"} ${reconnects}`,
     "# HELP omb_gateway_attempt_failures How many consecutive attempts have failed.",
     "# TYPE omb_gateway_attempt_failures gauge",
     `omb_gateway_attempt_failures{identity="${id}"} ${input.status.attempt}`,
@@ -82,7 +115,18 @@ export function renderMetrics(input: MetricsInput): string {
     `omb_gateway_close_code{identity="${id}"} ${input.status.lastCloseCode ?? 0}`,
     "# HELP omb_gateway_restarts_total Sandbox or process restarts the controller counted for this identity.",
     "# TYPE omb_gateway_restarts_total counter",
-    `omb_gateway_restarts_total{identity="${id}"} ${input.restartCount}`,
+    `omb_gateway_restarts_total{identity="${id}"} ${restarts}`,
+    "# HELP omb_gateway_lease_switches_total Lease acquisitions that moved an identity to a different owner host.",
+    "# TYPE omb_gateway_lease_switches_total counter",
+    `omb_gateway_lease_switches_total{identity="${id}"} ${leaseSwitches}`,
+    "# HELP omb_gateway_alerts_total Alert conditions that fired for this identity.",
+    "# TYPE omb_gateway_alerts_total counter",
+    ...[...alertCounts.keys()]
+      .sort()
+      .map(
+        (reason) =>
+          `omb_gateway_alerts_total{identity="${id}",reason="${escape(reason)}"} ${alertCounts.get(reason) ?? 0}`,
+      ),
     "",
   ];
   return lines.join("\n");

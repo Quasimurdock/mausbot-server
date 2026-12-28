@@ -17,6 +17,8 @@ import { mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 
 import { DATA_DIR, writeFileAtomic } from "../state.ts";
+import { shortLabel } from "./status.ts";
+import { parseSandboxLimits, resolveSandboxLimits, type SandboxLimits } from "./limits.ts";
 import {
   egressRules,
   sandboxName,
@@ -94,6 +96,7 @@ export function normalizeSpec(spec: SandboxSpec): SandboxSpec {
     edgePort: spec.edgePort,
     ...(spec.cpus !== undefined ? { cpus: spec.cpus } : {}),
     ...(spec.memoryMb !== undefined ? { memoryMb: spec.memoryMb } : {}),
+    ...(spec.limits !== undefined ? { limits: resolveSandboxLimits(spec.limits) } : {}),
   };
 }
 
@@ -110,6 +113,9 @@ export function validateSpec(identityId: string, spec: SandboxSpec): SandboxSpec
   if (spec.memoryMb !== undefined && !(Number.isFinite(spec.memoryMb) && spec.memoryMb > 0)) {
     throw new Error("sandbox spec memoryMb must be positive");
   }
+  if (spec.limits !== undefined) {
+    return normalizeSpec({ ...spec, limits: parseSandboxLimits(spec.limits) });
+  }
   return normalizeSpec(spec);
 }
 
@@ -125,6 +131,7 @@ function parseSpec(raw: unknown, identityId: string): SandboxSpec | null {
     edgePort: isPort(r.edgePort) ? r.edgePort : 0,
     ...(typeof r.cpus === "number" ? { cpus: r.cpus } : {}),
     ...(typeof r.memoryMb === "number" ? { memoryMb: r.memoryMb } : {}),
+    ...(r.limits !== undefined ? { limits: r.limits as SandboxLimits } : {}),
   };
   try {
     return validateSpec(identityId, spec);
@@ -341,6 +348,8 @@ export interface ReconcileOptions {
   readonly baseDelayMs?: number;
   readonly maxDelayMs?: number;
   readonly log?: (event: string, fields?: Record<string, unknown>) => void;
+  /** Called after every pass with the entry; `LifecycleAuditor.reconcile` maps lifecycle actions to audit rows. */
+  readonly audit?: (entry: ReconcileEntry) => void;
 }
 
 export const DEFAULT_BASE_DELAY_MS = 1_000;
@@ -367,6 +376,7 @@ export class Reconciler {
   private readonly baseDelayMs: number;
   private readonly maxDelayMs: number;
   private readonly log: (event: string, fields?: Record<string, unknown>) => void;
+  private readonly audit: ((entry: ReconcileEntry) => void) | null;
   private readonly locks = new Map<string, Promise<ReconcileEntry>>();
   private timer: NodeJS.Timeout | null = null;
   private looping = false;
@@ -378,6 +388,7 @@ export class Reconciler {
     this.baseDelayMs = options.baseDelayMs ?? DEFAULT_BASE_DELAY_MS;
     this.maxDelayMs = options.maxDelayMs ?? DEFAULT_MAX_DELAY_MS;
     this.log = options.log ?? (() => {});
+    this.audit = options.audit ?? null;
   }
 
   /** Persists the wish that this identity runs under `spec`, then makes one reconcile attempt for it. */
@@ -460,7 +471,7 @@ export class Reconciler {
   private async reconcileNow(identityId: string): Promise<ReconcileEntry> {
     const entry = await this.attempt(identityId);
     this.log("reconcile", {
-      identityId: entry.identityId,
+      identity: shortLabel(entry.identityId),
       generation: entry.generation,
       desired: entry.desired,
       action: entry.action,
@@ -469,6 +480,13 @@ export class Reconciler {
       ...(entry.nextAttemptAt !== null ? { nextAttemptAt: entry.nextAttemptAt } : {}),
       ...(entry.error ? { error: entry.error } : {}),
     });
+    if (this.audit) {
+      try {
+        this.audit(entry);
+      } catch {
+        // An audit sink failing must not break the reconcile loop.
+      }
+    }
     return entry;
   }
 

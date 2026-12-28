@@ -17,15 +17,19 @@ import {
 } from "./config.ts";
 import { listenEdge, type ListeningEdgeServer } from "./edge.ts";
 import { listenHealth, type ListeningHealthServer } from "./health.ts";
+import {
+  GatewayAlerts,
+  GatewayMetrics,
+  gatewayLogFor,
+  identityLabel,
+  jsonLog,
+  type Log,
+} from "./observability.ts";
 import { GatewayRuntime, type PhoneSession } from "./runtime.ts";
 import type { GatewayStatus } from "./status.ts";
 
-/** One JSON line per event: the sandbox log is the only place a run can be reconstructed from. */
-export type Log = (event: string, fields?: Record<string, unknown>) => void;
-
-export const jsonLog: Log = (event, fields = {}) => {
-  process.stdout.write(`${JSON.stringify({ t: new Date().toISOString(), event, ...fields })}\n`);
-};
+export type { Log } from "./observability.ts";
+export { jsonLog } from "./observability.ts";
 
 const EXIT_CONFIG = 2;
 
@@ -42,7 +46,7 @@ function phoneDial(config: GatewayConfig, runtime: () => GatewayRuntime | null, 
       // Optional: a missing native module only logs and leaves the session on the WebSocket.
       upgradePhoneToWebRtc(session, {
         onPhase: (phase) => runtime()?.setCarrier(phase),
-        onError: () => log("carrier_attempt_failed"),
+        onError: () => log("carrier_attempt_failed", { identity: identityLabel(config.identityId) }),
       });
     }
     return session;
@@ -61,13 +65,34 @@ interface ActiveBridge {
   endpoint: BridgeEndpoint | null;
 }
 
+const restartCountFromEnv = (): number => {
+  const value = Number(process.env.OMB_GATEWAY_RESTARTS ?? "0");
+  return Number.isFinite(value) && value > 0 ? Math.trunc(value) : 0;
+};
+
 /** Starts the state machine, the edge and the health listener; resolves once all ports are bound. */
 export async function startGateway(config: GatewayConfig, log: Log = jsonLog): Promise<RunningGateway> {
+  const emit = gatewayLogFor(config, log);
+  const identity = identityLabel(config.identityId);
+  const restarts = restartCountFromEnv();
+  const metrics = new GatewayMetrics();
+  if (restarts > 0) metrics.recordRestart(config.identityId, restarts);
+  const alerts = new GatewayAlerts({ identityId: config.identityId, clock: () => Date.now(), log: emit, metrics });
   let running: GatewayRuntime | null = null;
   let active: ActiveBridge | null = null;
   const runtime = new GatewayRuntime({
-    dial: phoneDial(config, () => running, log),
-    onStatus: (status: GatewayStatus) => log("session", { state: status.state, attempt: status.attempt, close: status.lastCloseCode }),
+    dial: phoneDial(config, () => running, emit),
+    onStatus: (status: GatewayStatus) => {
+      metrics.observeStatus(config.identityId, status);
+      emit("session", {
+        identity,
+        state: status.state,
+        attempt: status.attempt,
+        close: status.lastCloseCode,
+        carrier: status.carrier,
+      });
+      alerts.observe(status);
+    },
     attach: (session) => {
       const bridge = new LoopbackOriginBridge();
       const entry: ActiveBridge = { bridge, endpoint: null };
@@ -81,11 +106,11 @@ export async function startGateway(config: GatewayConfig, log: Log = jsonLog): P
             return;
           }
           entry.endpoint = endpoint;
-          log("bridge_started", { port: endpoint.port });
+          emit("bridge_started", { identity, port: endpoint.port });
         },
         () => {
           if (active === entry) active = null;
-          log("bridge_start_failed");
+          emit("bridge_start_failed", { identity });
         },
       );
       return {
@@ -104,16 +129,25 @@ export async function startGateway(config: GatewayConfig, log: Log = jsonLog): P
     config,
     status: () => runtime.status(),
     endpoint: () => active?.endpoint ?? null,
-    log,
+    log: emit,
   });
-  const restarts = Number(process.env.OMB_GATEWAY_RESTARTS ?? "0");
   const health = await listenHealth({
     config,
     status: () => runtime.status(),
     now: () => Date.now(),
-    restarts: () => (Number.isFinite(restarts) ? restarts : 0),
+    restarts: () => restarts,
+    metrics: () => metrics.snapshot(config.identityId),
   });
-  log("gateway_started", { ...summarize(config), healthPort: health.port, edgePort: edge.port });
+  const summary = summarize(config);
+  emit("gateway_started", {
+    identity,
+    host: summary.host,
+    app: summary.app,
+    carrier: summary.carrier,
+    hostKeyId: summary.hostKeyId,
+    healthPort: health.port,
+    edgePort: edge.port,
+  });
   runtime.start();
   return {
     runtime,
@@ -127,7 +161,7 @@ export async function startGateway(config: GatewayConfig, log: Log = jsonLog): P
         active = null;
       }
       await Promise.all([edge.close(), health.close(), bridge?.close()]);
-      log("gateway_stopped");
+      emit("gateway_stopped", { identity });
     },
   };
 }
@@ -149,17 +183,18 @@ export async function runGateway(
     }
     throw error;
   }
+  const emit = gatewayLogFor(config, log);
   const configFile = env.OMB_GATEWAY_CONFIG_FILE;
   if (configFile) {
     try {
       (access.unlink ?? unlinkSync)(configFile);
     } catch {
-      log("config_unlink_failed", { level: "warn", field: "OMB_GATEWAY_CONFIG_FILE" });
+      emit("config_unlink_failed", { level: "warn", field: "OMB_GATEWAY_CONFIG_FILE" });
     }
   }
-  const running = await startGateway(config, log);
+  const running = await startGateway(config, emit);
   const shutdown = (signal: string) => {
-    log("signal", { signal });
+    emit("signal", { signal });
     // Five seconds, then leave: a browser tunnel stuck open must not keep the sandbox alive.
     const force = setTimeout(() => process.exit(0), 5_000);
     force.unref?.();

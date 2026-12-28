@@ -3,7 +3,7 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import type { GatewayConfig } from "./config.ts";
-import { renderMetrics, type GatewayStatus } from "./status.ts";
+import { renderMetrics, type GatewayMetricCounters, type GatewayStatus } from "./status.ts";
 
 export interface HealthDeps {
   readonly config: GatewayConfig;
@@ -11,6 +11,8 @@ export interface HealthDeps {
   readonly now: () => number;
   /** How many times the controller has recreated this sandbox, for the restart counter. */
   readonly restarts?: () => number;
+  /** GW-606 counters (not-ready sandboxes, restarts, reconnects, lease switches, alerts), when the caller tracks them. */
+  readonly metrics?: () => GatewayMetricCounters;
 }
 
 const LOOPBACK = new Set(["127.0.0.1", "::1", "::ffff:127.0.0.1"]);
@@ -56,12 +58,14 @@ export function createHealthServer(deps: HealthDeps): Server {
         return;
       }
       const openedAt = status.openedAt;
+      const counters = deps.metrics?.();
       const body = renderMetrics({
         config: deps.config,
         status,
         now: deps.now(),
         sessionAgeMs: openedAt === null ? 0 : Math.max(0, deps.now() - openedAt),
-        restartCount: deps.restarts?.() ?? 0,
+        restartCount: counters?.restarts ?? deps.restarts?.() ?? 0,
+        ...(counters ? { counters } : {}),
       });
       response.writeHead(200, { "content-type": "text/plain; version=0.0.4; charset=utf-8", "cache-control": "no-store" });
       response.end(body);

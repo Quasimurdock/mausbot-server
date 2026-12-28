@@ -34,15 +34,16 @@ export interface ProvisionRequest {
   readonly now?: number;
   /** Refuses the device once this many records are stored; MAX_DEVICES unless the operator sets it. */
   readonly maxDevices?: number;
+  readonly audit?: DeviceAuditSink;
 }
 
 export type ProvisionedDevice = PublicDevice & { token: string };
 
 export type ProvisionOutcome = { ok: true; device: ProvisionedDevice } | { ok: false; error: string };
 
-/** One record per revoked or rotated device. It names the device and never carries a token, hash or psk. */
+/** One record per provisioned, revoked or rotated device. It names the device and never carries a token, hash or psk. */
 export interface DeviceAuditEvent {
-  readonly event: "gateway.device.revoked" | "gateway.device.rotated";
+  readonly event: "gateway.device.provisioned" | "gateway.device.revoked" | "gateway.device.rotated";
   readonly at: number;
   readonly deviceId: string;
   readonly name: string;
@@ -158,7 +159,9 @@ export function provisionDevice(request: ProvisionRequest): ProvisionOutcome {
   } catch (error) {
     return { ok: false, error: `could not save the device: ${(error as Error).message}` };
   }
-  return { ok: true, device: { ...publicDevice(record), token } };
+  const device = publicDevice(record);
+  request.audit?.({ event: "gateway.device.provisioned", at: now, deviceId: device.id, name: device.name });
+  return { ok: true, device: { ...device, token } };
 }
 
 /**
