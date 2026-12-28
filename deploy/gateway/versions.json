@@ -1,0 +1,10 @@
+{
+  "schemaVersion": 1,
+  "msbVersion": "0.8.7",
+  "nodeDatachannelVersion": "0.33.7",
+  "gateway": {
+    "repository": "omb-gateway",
+    "digest": "sha256:82596a62bb6def70ba62d80aa5ce783b029507d066689f22e75fef8c377efaab",
+    "previousGoodDigest": "sha256:82596a62bb6def70ba62d80aa5ce783b029507d066689f22e75fef8c377efaab"
+  }
+}

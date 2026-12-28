@@ -411,8 +411,41 @@ export class Reconciler {
 
   /** One pass for one identity. Passes for the same identity never overlap: the second waits and then looks again. */
   reconcile(identityId: string): Promise<ReconcileEntry> {
+    return this.serialized(identityId, () => this.reconcileNow(identityId));
+  }
+
+  /**
+   * Rebuilds one identity's sandbox from `spec` for an image upgrade or rollback: whatever sandbox exists is stopped
+   * and removed first, then the wish is pointed at `spec` and one pass starts the replacement. Serialized with every
+   * other pass for that identity, and a revoked or stopped identity is left alone rather than resurrected.
+   */
+  replaceSandbox(identityId: string, spec: SandboxSpec): Promise<ReconcileEntry> {
+    return this.serialized(identityId, async () => {
+      const current = this.store.get(identityId);
+      if (!current) {
+        return { identityId, desired: "stopped", generation: 0, action: "none", state: null, failures: 0, nextAttemptAt: null };
+      }
+      if (current.desired !== "running") return this.entry(current, "none");
+      const normalized = validateSpec(identityId, spec);
+      const name = sandboxName(identityId);
+      const existing = await this.provider.inspect(name);
+      if (existing.state !== "missing") {
+        if (existing.state === "running" || existing.state === "starting") await this.provider.stop(name);
+        await this.provider.remove(name);
+      }
+      const latest = this.store.get(identityId);
+      if (!latest) {
+        return { identityId, desired: "stopped", generation: 0, action: "none", state: null, failures: 0, nextAttemptAt: null };
+      }
+      if (latest.desired !== "running") return this.entry(latest, "none");
+      this.store.requestRunning(identityId, normalized, this.clock());
+      return this.reconcileNow(identityId);
+    });
+  }
+
+  private serialized(identityId: string, run: () => Promise<ReconcileEntry>): Promise<ReconcileEntry> {
     const previous = this.locks.get(identityId) ?? Promise.resolve<ReconcileEntry | null>(null);
-    const pass = previous.catch(() => null).then(() => this.reconcileNow(identityId));
+    const pass = previous.catch(() => null).then(run);
     this.locks.set(identityId, pass);
     const release = () => {
       if (this.locks.get(identityId) === pass) this.locks.delete(identityId);
