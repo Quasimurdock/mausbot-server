@@ -1,7 +1,7 @@
 > [!IMPORTANT]
-> **Unofficial fork.** `local` is the maintained branch: upstream `main` at `501d5efc` (OpenMausBot 0.1.216)
+> **Unofficial fork.** `local` is the maintained branch: upstream `main` at `1aa6f5fc` (OpenMausBot 0.1.223)
 > plus the changes listed below. `main` is an unmodified but older mirror of upstream and carries none of
-> them. Fork builds are versioned `0.1.218` and published from this repository. This fork is not maintained or
+> them. Fork builds are versioned `0.1.224` and published from this repository. This fork is not maintained or
 > endorsed by the upstream project; the upstream licence and notices are retained.
 
 This repository is an unofficial fork of [OpenMausBot](https://github.com/milind-soni/OpenMausBot): an open-source, local-first app that runs a team of AI bots (Claude, Codex, or another ACP / OpenAI-compatible engine) in a chat app, each bot with its own personality, model, computer and connected apps. Everything upstream is documented in the [upstream README](https://github.com/milind-soni/OpenMausBot#readme).
@@ -59,12 +59,36 @@ with that file. With neither variable set, behaviour is upstream's. Read
 
 Public data, documentation, releases and API results go through a shell command or a direct HTTP request, not a browser (`server/surface.ts`, `server/system-prompt.ts`, `server/runtime/envelope.ts`, `server/browser/prompt.ts`, `server/browser-engine.ts`); the built-in browser stays for pages that need a sign-in, rendering or interaction. The built-in browser server no longer sits in the core tool window (`CORE_BUILT_INS` in `server/drivers/chat-mcp-tools.ts`): when the configured tool list exceeds 128 tools it moves to tool search and configured MCP servers (shell, codex, ...) keep their place. The local computer prompt also asks for one shell command instead of a run of `list_files`, `read_file` or `write_file` calls when the work spans several files or is a pattern search.
 
+### Web gateway micro-sandboxes
+
+Adds a web gateway that runs each browser session in its own micro VM instead of on the shared host. The
+gateway is a separate companion process (`companion/src/gateway/`, tests in `companion/test/gateway/`); the
+design and the enforcement protocol are in
+[`docs/adr/web-gateway-microsandbox.md`](docs/adr/web-gateway-microsandbox.md), and one verification note per
+task sits in `docs/verification/web-gateway-*.md`.
+
+- **Sandbox lifecycle** — reproducible OCI image (`deploy/gateway/Dockerfile`, `build-image.mjs`,
+  `verify-image.mjs`), provisioning, single-host reconcile, backup and restore, and per-sandbox resource
+  limits that keep one busy sandbox from starving the others.
+- **Trust and fencing** — enrollment-bundle injection, host-side epoch fencing carried as `payload1.gw`
+  (Ed25519, still accepted by builds that do not send it), revocation, redacted logging and a lifecycle
+  audit trail.
+- **Transport** — a WebRTC data-channel carrier with a WebSocket-only fallback. The carrier is off by
+  default and the gateway's `/healthz`, `/readyz` and `/metrics` endpoints bind to loopback.
+- **Rollout** — the image, `msb` and driver builds are pinned in
+  [`deploy/gateway/versions.json`](deploy/gateway/versions.json); upgrades go canary-first and roll back on a
+  failing batch, and a circuit breaker stops the rollout.
+
+It needs a hypervisor: KVM (or nested virtualisation) on Linux, Windows Hypervisor Platform or WSL2 on
+Windows. Nothing in the desktop app's normal start path launches it, so upstream behaviour is unchanged until
+it is deployed deliberately.
+
 ### Fork release channel
 
 `electron-builder.yml` publishes Windows installers to `Quasimurdock/mausbot-server`, and
 `server/update-check.ts` checks the same repository, so installed builds never contact upstream for
 updates. Fork versions are plain `X.Y.Z` and must exceed both the upstream release they are based on and
-the previous fork release; this branch is `0.1.218` on upstream `0.1.216`. The release and upstream-merge
+the previous fork release; this branch is `0.1.224` on upstream `0.1.223`. The release and upstream-merge
 procedure is in [`FORK-RELEASES.md`](FORK-RELEASES.md).
 
 ## Install
