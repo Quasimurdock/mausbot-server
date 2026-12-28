@@ -61,6 +61,8 @@ export interface RuntimeOptions {
   readonly onStatus?: (status: GatewayStatus) => void;
   /** Runs once a session is open; the returned attachment is released when that session ends or is replaced. */
   readonly attach?: SessionAttach;
+  /** GW-502: optional carrier upgrade for each opened session; a phase is applied only while that session is current. */
+  readonly carrier?: CarrierStart;
 }
 
 /** Whatever was bound to one session (the loopback bridge), released when the session stops being current. */
@@ -69,6 +71,9 @@ export interface SessionAttachment {
 }
 
 export type SessionAttach = (session: PhoneSession) => SessionAttachment | void;
+
+/** GW-502: begins the optional carrier upgrade on a session that just opened. */
+export type CarrierStart = (session: PhoneSession, report: (phase: CarrierPhase) => void) => void;
 
 const failureCode = (error: unknown): number | null => {
   const code = (error as { code?: unknown } | null)?.code;
@@ -87,6 +92,7 @@ export class GatewayRuntime {
   readonly #backoff: BackoffPolicy;
   readonly #onStatus: ((status: GatewayStatus) => void) | null;
   readonly #attach: SessionAttach | null;
+  readonly #carrierStart: CarrierStart | null;
   #status: GatewayStatus;
   #session: PhoneSession | null = null;
   #attachment: SessionAttachment | null = null;
@@ -105,6 +111,7 @@ export class GatewayRuntime {
     this.#backoff = { ...DEFAULT_BACKOFF, ...options.backoff };
     this.#onStatus = options.onStatus ?? null;
     this.#attach = options.attach ?? null;
+    this.#carrierStart = options.carrier ?? null;
     this.#status = initialStatus(this.#timers.now());
   }
 
@@ -128,6 +135,11 @@ export class GatewayRuntime {
     if (this.#carrier === phase) return;
     this.#carrier = phase;
     this.#emit();
+  }
+
+  #carrierPhase(session: PhoneSession, phase: CarrierPhase): void {
+    if (this.#session !== session) return;
+    this.setCarrier(phase);
   }
 
   /** Stops dialing, closes the open session and any pending timer. Safe to call from a signal handler. */
@@ -200,6 +212,13 @@ export class GatewayRuntime {
       if (this.#session !== session || this.#stopped) return;
       if (this.#status.attempt !== 0) this.#transition("open", this.#status.lastCloseCode, { attempt: 0 });
     }, this.#backoff.stableMs);
+    if (this.#carrierStart) {
+      try {
+        this.#carrierStart(session, (phase) => this.#carrierPhase(session, phase));
+      } catch {
+        // A carrier layer that fails before it starts leaves the session on the WebSocket.
+      }
+    }
     void session.closed.then((code) => this.#closed(session, code));
   }
 

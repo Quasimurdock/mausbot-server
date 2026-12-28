@@ -4,7 +4,8 @@ import { unlinkSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import { TRANSPORT_DIRECT } from "../e2e/noise.ts";
 import { dial } from "../e2e/phone.ts";
-import { upgradePhoneToWebRtc } from "../e2e/webrtc-carrier.ts";
+import type { E2ESession } from "../e2e/session.ts";
+import { upgradePhoneToWebRtc, type CarrierLoader } from "../e2e/webrtc-carrier.ts";
 import { LoopbackOriginBridge, type BridgeEndpoint, type BridgeSession } from "./bridge.ts";
 import {
   ConfigError,
@@ -25,7 +26,7 @@ import {
   jsonLog,
   type Log,
 } from "./observability.ts";
-import { GatewayRuntime, type PhoneSession } from "./runtime.ts";
+import { GatewayRuntime, type CarrierStart, type PhoneSession } from "./runtime.ts";
 import type { GatewayStatus } from "./status.ts";
 
 export type { Log } from "./observability.ts";
@@ -33,23 +34,36 @@ export { jsonLog } from "./observability.ts";
 
 const EXIT_CONFIG = 2;
 
-function phoneDial(config: GatewayConfig, runtime: () => GatewayRuntime | null, log: Log) {
-  return async (): Promise<PhoneSession> => {
-    const session = await dial({
+function phoneDial(config: GatewayConfig) {
+  return async (): Promise<PhoneSession> =>
+    dial({
       url: config.hostUrl,
       transportByte: TRANSPORT_DIRECT,
       remoteStatic: config.secrets.remoteStatic,
       psk: config.secrets.psk,
       app: config.app,
     });
-    if (config.carrier) {
-      // Optional: a missing native module only logs and leaves the session on the WebSocket.
-      upgradePhoneToWebRtc(session, {
-        onPhase: (phase) => runtime()?.setCarrier(phase),
-        onError: () => log("carrier_attempt_failed", { identity: identityLabel(config.identityId) }),
-      });
-    }
-    return session;
+}
+
+export interface CarrierUpgradeOptions {
+  /** Tests inject a fake carrier; production resolves the platform WebRTC implementation on the first offer. */
+  readonly load?: CarrierLoader;
+  readonly attemptTimeoutMs?: number;
+}
+
+/**
+ * GW-502: the runtime's carrier hook when the bundle turns the carrier on, or undefined for the pure WebSocket
+ * path. When off, no WebRTC implementation is ever loaded for this gateway.
+ */
+export function carrierUpgrade(config: GatewayConfig, log: Log, options: CarrierUpgradeOptions = {}): CarrierStart | undefined {
+  if (!config.carrier) return undefined;
+  return (session, report) => {
+    upgradePhoneToWebRtc(session as unknown as E2ESession<never>, {
+      ...(options.load ? { load: options.load } : {}),
+      ...(options.attemptTimeoutMs !== undefined ? { attemptTimeoutMs: options.attemptTimeoutMs } : {}),
+      onPhase: report,
+      onError: () => log("carrier_attempt_failed", { identity: identityLabel(config.identityId) }),
+    });
   };
 }
 
@@ -78,10 +92,10 @@ export async function startGateway(config: GatewayConfig, log: Log = jsonLog): P
   const metrics = new GatewayMetrics();
   if (restarts > 0) metrics.recordRestart(config.identityId, restarts);
   const alerts = new GatewayAlerts({ identityId: config.identityId, clock: () => Date.now(), log: emit, metrics });
-  let running: GatewayRuntime | null = null;
   let active: ActiveBridge | null = null;
   const runtime = new GatewayRuntime({
-    dial: phoneDial(config, () => running, emit),
+    dial: phoneDial(config),
+    carrier: carrierUpgrade(config, emit),
     onStatus: (status: GatewayStatus) => {
       metrics.observeStatus(config.identityId, status);
       emit("session", {
@@ -124,7 +138,6 @@ export async function startGateway(config: GatewayConfig, log: Log = jsonLog): P
       };
     },
   });
-  running = runtime;
   const edge = await listenEdge({
     config,
     status: () => runtime.status(),

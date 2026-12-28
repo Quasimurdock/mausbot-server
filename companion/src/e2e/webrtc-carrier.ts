@@ -110,6 +110,7 @@ export function channelTransport(channel: CarrierChannel): RecordTransport {
 export function upgradePhoneToWebRtc(session: E2ESession<never>, options: CarrierOptions = {}): void {
   const timeout = options.attemptTimeoutMs ?? DEFAULT_ATTEMPT_TIMEOUT_MS;
   let phase: CarrierPhase = "ws";
+  let stopped = false;
   let peer: CarrierPeer | null = null;
   let channel: CarrierChannel | null = null;
   let activeTransport: RecordTransport | null = null;
@@ -118,28 +119,42 @@ export function upgradePhoneToWebRtc(session: E2ESession<never>, options: Carrie
   let hostReady = false;
   let timer: ReturnType<typeof setTimeout> | null = null;
   const set = (next: CarrierPhase) => {
+    if (stopped) return;
     phase = next;
     options.onPhase?.(next);
   };
-  const negotiating = () => phase === "negotiating";
+  const negotiating = () => !stopped && phase === "negotiating";
+  const switching = () => !stopped && phase === "switching";
   const stopTimer = () => {
     if (timer) clearTimeout(timer);
     timer = null;
   };
   /** The barrier may start only when both ends report the DataChannel open: one side open is not enough. */
   const switchIfBothReady = () => {
-    if (!channelOpen || !hostReady || phase !== "negotiating" || !channel) return;
+    if (!channelOpen || !hostReady || !negotiating() || !channel) return;
     activeTransport = channelTransport(channel);
     set("switching");
     session.sendSignal({ t: "webrtc.switch" });
     session.rebind(activeTransport);
   };
-  /** Throws the attempt away. The session is still on the WebSocket whenever phase is not switching/dc. */
+  /** Releases the attempt's timer, channel and peer. The session stays on the WebSocket unless phase is switching/dc. */
   const discard = () => {
     stopTimer();
+    const ch = channel;
+    channel = null;
+    if (ch) {
+      ch.onopen = null;
+      ch.onmessage = null;
+      ch.onclose = null;
+      try {
+        ch.close();
+      } catch {
+        /* nothing to release */
+      }
+    }
     const old = peer;
     peer = null;
-    channel = null;
+    activeTransport = null;
     pending = [];
     channelOpen = false;
     hostReady = false;
@@ -152,18 +167,18 @@ export function upgradePhoneToWebRtc(session: E2ESession<never>, options: Carrie
 
   session.onSignal((message: SignalMessage) => {
     if (message.t === "webrtc.reject") {
-      if (phase === "negotiating") {
+      if (negotiating()) {
         discard();
         set("failed");
       }
       return;
     }
     if (message.t === "webrtc.candidate") {
-      if (phase === "negotiating") peer?.addRemoteCandidate?.(message.candidate, message.mid);
+      if (negotiating()) peer?.addRemoteCandidate?.(message.candidate, message.mid);
       return;
     }
     if (message.t === "webrtc.answer") {
-      if (phase !== "negotiating" || !peer) return;
+      if (!negotiating() || !peer) return;
       peer.acceptAnswer(message.sdp).catch((error: unknown) => {
         if (!negotiating()) return;
         options.onError?.(error);
@@ -174,13 +189,13 @@ export function upgradePhoneToWebRtc(session: E2ESession<never>, options: Carrie
       return;
     }
     if (message.t === "webrtc.ready") {
-      if (phase === "negotiating") {
+      if (negotiating()) {
         hostReady = true;
         switchIfBothReady();
       }
       return;
     }
-    if (message.t === "webrtc.switched" && phase === "switching") {
+    if (message.t === "webrtc.switched" && switching()) {
       stopTimer();
       set("dc");
       const buffered = pending;
@@ -193,6 +208,7 @@ export function upgradePhoneToWebRtc(session: E2ESession<never>, options: Carrie
     if (phase !== "ws" || session.state !== "open") return;
     set("negotiating");
     timer = setTimeout(() => {
+      if (stopped) return;
       if (phase === "negotiating") {
         discard();
         set("failed");
@@ -213,17 +229,17 @@ export function upgradePhoneToWebRtc(session: E2ESession<never>, options: Carrie
       }
       peer = created;
       created.onLocalCandidate?.((candidate, mid) => {
-        if (phase === "negotiating" || phase === "switching") session.sendSignal({ t: "webrtc.candidate", candidate, mid });
+        if (negotiating() || switching()) session.sendSignal({ t: "webrtc.candidate", candidate, mid });
       });
       const ch = created.createChannel(CARRIER_LABEL);
       channel = ch;
       ch.onmessage = (data) => {
-        if (channel !== ch) return;
+        if (channel !== ch || stopped) return;
         if (phase === "dc") session.receive(data, true);
         else if (phase === "negotiating" || phase === "switching") pending.push(data);
       };
       ch.onclose = () => {
-        if (channel !== ch) return;
+        if (channel !== ch || stopped) return;
         if (phase === "dc" || phase === "switching") session.transportClosed(1006, activeTransport ?? undefined);
         else if (phase === "negotiating") {
           discard();
@@ -231,7 +247,7 @@ export function upgradePhoneToWebRtc(session: E2ESession<never>, options: Carrie
         }
       };
       ch.onopen = () => {
-        if (channel !== ch) return;
+        if (channel !== ch || stopped) return;
         channelOpen = true;
         switchIfBothReady();
       };
@@ -248,15 +264,8 @@ export function upgradePhoneToWebRtc(session: E2ESession<never>, options: Carrie
   };
 
   void session.closed.then(() => {
-    stopTimer();
-    const old = peer;
-    peer = null;
-    channel = null;
-    try {
-      old?.close();
-    } catch {
-      /* already gone */
-    }
+    stopped = true;
+    discard();
   });
   if (session.state === "open") void begin();
   else void session.ready.then(begin, () => {});
