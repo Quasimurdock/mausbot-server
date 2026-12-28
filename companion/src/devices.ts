@@ -6,6 +6,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { platformLabel, type PlatformLabel } from "./e2e/platform.ts";
+import { isGatewayBindingId, type GatewayFenceBinding } from "./e2e/fencing.ts";
 import { DATA_DIR, ensureDataDir, writeFileAtomic } from "./state.ts";
 
 export interface DeviceRecord {
@@ -28,6 +29,8 @@ export interface DeviceRecord {
   /** The platform its last session reported in `payload1.app`. Display only — it never decides what the device may
    * do — and written only when it changes. */
   lastPlatform?: PlatformLabel;
+  /** Present only on a web-gateway identity (GW-604): the host enforces control-plane-signed epochs for it. */
+  gateway?: GatewayFenceBinding;
 }
 
 export type DeviceRoutes = "any" | "local";
@@ -110,6 +113,7 @@ const isPlatformLabel = (value: unknown): value is PlatformLabel =>
  * pairing was last seen when it paired. */
 function normalizeDevice(record: Partial<DeviceRecord> & { id: string; tokenHash: string }): DeviceRecord {
   const createdAt = timestamp(record.createdAt, Date.now());
+  const gateway = normalizeGateway(record.gateway);
   return {
     id: record.id,
     tokenHash: record.tokenHash,
@@ -121,7 +125,21 @@ function normalizeDevice(record: Partial<DeviceRecord> & { id: string; tokenHash
     routes: record.routes === "local" ? "local" : "any",
     ...(isPlatformLabel(record.lastPlatform) ? { lastPlatform: record.lastPlatform } : {}),
     ...(typeof record.e2eAt === "number" && record.e2eAt > 0 ? { e2eAt: record.e2eAt } : {}),
+    ...(gateway ? { gateway } : {}),
   };
+}
+
+/** A damaged gateway binding keeps the flag (fail closed) but has no valid sandbox to verify against. */
+function normalizeGateway(value: unknown): GatewayFenceBinding | undefined {
+  if (value === undefined || value === null) return undefined;
+  if (typeof value !== "object" || Array.isArray(value)) return { sandboxId: "", highWaterEpoch: 0 };
+  const record = value as Record<string, unknown>;
+  const sandboxId = isGatewayBindingId(record.sandboxId) ? record.sandboxId : "";
+  const highWaterEpoch =
+    typeof record.highWaterEpoch === "number" && Number.isSafeInteger(record.highWaterEpoch) && record.highWaterEpoch >= 0
+      ? record.highWaterEpoch
+      : 0;
+  return { sandboxId, highWaterEpoch };
 }
 
 /** A device saved at pairing whose token was never used: the phone never got its reply, or lost it. Dropped after this. */
@@ -488,6 +506,40 @@ export class DeviceRegistry {
       // Kept in memory; the next successful write saves it.
     }
     this.changed();
+    return true;
+  }
+
+  /** Flags a device as a web-gateway identity and binds it to one sandbox (GW-604). Re-binding keeps the
+   * high-water epoch, so a failover can never roll fencing back. */
+  bindGateway(id: string, sandboxId: string): boolean {
+    if (!isGatewayBindingId(sandboxId)) return false;
+    const device = this.devices.find((candidate) => candidate.id === id);
+    if (!device) return false;
+    const previous = device.gateway;
+    device.gateway = { sandboxId, highWaterEpoch: previous?.highWaterEpoch ?? 0 };
+    try {
+      this.persist();
+    } catch (error) {
+      device.gateway = previous;
+      throw error;
+    }
+    this.changed();
+    return true;
+  }
+
+  /** Accepts a gateway epoch only when it is strictly above this device's persisted high-water mark. */
+  acceptGatewayEpoch(id: string, epoch: number): boolean {
+    const device = this.devices.find((candidate) => candidate.id === id);
+    const gateway = device?.gateway;
+    if (!gateway || !Number.isSafeInteger(epoch) || epoch < 1 || epoch <= gateway.highWaterEpoch) return false;
+    const previous = gateway.highWaterEpoch;
+    gateway.highWaterEpoch = epoch;
+    try {
+      this.persist();
+    } catch {
+      gateway.highWaterEpoch = previous;
+      return false;
+    }
     return true;
   }
 

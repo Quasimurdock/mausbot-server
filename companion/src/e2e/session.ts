@@ -19,6 +19,7 @@ import {
   type TransportByte,
 } from "./noise.ts";
 import { b64u } from "./credentials.ts";
+import type { GatewayDeclaration } from "./fencing.ts";
 import { decodeFrame, encodeFrame, GO_AWAY, Mux, PING_INTERVAL_MS, PING_TIMEOUT_MS, YamuxError, type Frame, type Role } from "./yamux.ts";
 import { decodeSignal, encodeSignal, SIGNAL_VERSION, type SignalMessage } from "./signal.ts";
 
@@ -55,6 +56,8 @@ export interface ComputerSessionOptions<Id> extends Timers {
   candidates(): ReadonlyArray<PskCandidate<Id>>;
   /** A fresh connection to the private origin listener, per stream. */
   connectOrigin(): Promise<Duplex>;
+  /** Host policy once the device is authenticated and before message 2 is sent. False closes 4001 with no reply. */
+  authorize?(id: Id, payload1: Payload1): boolean;
   opened?(id: Id, payload1: Payload1): void;
 }
 
@@ -64,6 +67,8 @@ export interface PhoneSessionOptions extends Timers {
   remoteStatic: Uint8Array;
   psk: Uint8Array;
   app: string;
+  /** GW-604: web-gateway epoch declaration to carry in payload1.gw. */
+  gw?: GatewayDeclaration;
   /** Test-only. */
   ephemeral?: KeyPair;
 }
@@ -200,6 +205,7 @@ export class E2ESession<Id> {
     session.#accept = (message) => {
       const accepted = computerAccept({ staticKey: options.staticKey, transport: options.transportByte, candidates: options.candidates() }, message);
       if (!accepted) return session.close(CLOSE.rejected);
+      if (options.authorize && !options.authorize(accepted.id, accepted.payload1)) return session.close(CLOSE.rejected);
       options.transport.send(accepted.message2);
       session.peer = accepted.id;
       session.#start(accepted.keys);
@@ -214,7 +220,7 @@ export class E2ESession<Id> {
     const conn = newConn();
     const hello: PhoneHello = phoneHello(
       { remoteStatic: options.remoteStatic, psk: options.psk, transport: options.transportByte, ephemeral: options.ephemeral },
-      encodePayload1(conn, options.app),
+      encodePayload1(conn, options.app, options.gw),
       b64u(conn),
     );
     session.#accept = (message) => {

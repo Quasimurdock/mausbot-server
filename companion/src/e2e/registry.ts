@@ -4,7 +4,8 @@ import type { Duplex } from "node:stream";
 
 import { admission, admissionHash, credentialHash, credentialHashFromHex, keyId, psk } from "./credentials.ts";
 import { descriptorFor, type E2EDescriptor } from "./descriptor.ts";
-import { CLOSE, TRANSPORT_DIRECT, TRANSPORT_RELAY, type KeyPair, type PskCandidate, type TransportByte } from "./noise.ts";
+import { isGatewayBindingId, verifyGatewayFenceDeclaration, type GatewayFenceBinding, type GatewayFenceOptions } from "./fencing.ts";
+import { CLOSE, TRANSPORT_DIRECT, TRANSPORT_RELAY, type KeyPair, type Payload1, type PskCandidate, type TransportByte } from "./noise.ts";
 import { E2ESession, type RecordTransport } from "./session.ts";
 import { acceptWebRtcOnComputer, type CarrierOptions } from "./webrtc-carrier.ts";
 
@@ -26,12 +27,14 @@ export interface RelayIdentity {
 /** The paired devices and open pairing windows: the sidecar's DeviceRegistry, or a server's sessions. A server keeps only
  * a pairing credential's SHA-256 (hex), so a window carries that or its token. */
 export interface E2EDevices {
-  records(): readonly { id: string; tokenHash: string; routes?: "any" | "local" }[];
+  records(): readonly { id: string; tokenHash: string; routes?: "any" | "local"; gateway?: GatewayFenceBinding }[];
   pairingWindows(): readonly ({ token: string } | { tokenHash: string })[];
   confirm(id: string): void;
   markE2E(id: string): void;
   /** What the session said it was, for a badge only. */
   notePlatform(id: string, app: unknown): boolean;
+  /** GW-604: raises a web gateway's persisted epoch high-water mark when `epoch` is newer. */
+  acceptGatewayEpoch?(id: string, epoch: number): boolean;
 }
 
 const windowHash = (window: { token: string } | { tokenHash: string }): Buffer | null =>
@@ -56,6 +59,7 @@ export class E2ERegistry {
   /** Present when this computer answers carrier offers (DataChannel underneath the session). */
   readonly #carriers: CarrierOptions | null;
   readonly #live = new Set<Live>();
+  #fencing: GatewayFenceOptions | null = null;
   #key: KeyPair | null = null;
   #relay: RelayIdentity | null = null;
   #pending = 0;
@@ -89,6 +93,11 @@ export class E2ERegistry {
 
   setRelay(relay: RelayIdentity | null): void {
     this.#relay = relay && relay.nodes.length > 0 ? relay : null;
+  }
+
+  /** GW-604: control-plane keys trusted to sign payload1.gw. Null leaves web-gateway devices refused (fail closed). */
+  setGatewayFencing(fencing: GatewayFenceOptions | null): void {
+    this.#fencing = fencing && fencing.trustedKeys.some((key) => key.length === 32) ? fencing : null;
   }
 
   /** Every device allowed on this transport, plus each open pairing window (at most 22). */
@@ -175,6 +184,7 @@ export class E2ERegistry {
       staticKey: key,
       candidates: () => this.candidates(transportByte),
       connectOrigin: () => connectOrigin(live.context),
+      authorize: (peer, payload1) => this.#admit(peer, payload1),
       opened: (peer, payload1) => {
         live.context.peer = peer;
         this.#live.add(live);
@@ -214,6 +224,26 @@ export class E2ERegistry {
   paired(context: E2EContext, deviceId: string): void {
     context.peer = { kind: "device", id: deviceId };
     this.#devices.markE2E(deviceId);
+  }
+
+  /** Host-side epoch fencing applies only to devices bound as web gateways: a higher control-plane-signed epoch
+   * closes their existing live sessions first, then becomes the persisted high-water mark. Ordinary devices and old
+   * clients without `gw` are unaffected. */
+  #admit(peer: Peer, payload1: Payload1): boolean {
+    if (peer.kind !== "device") return true;
+    const device = this.#devices.records().find((candidate) => candidate.id === peer.id);
+    const binding = device?.gateway;
+    if (!binding) return true;
+    const fencing = this.#fencing;
+    if (!fencing || !isGatewayBindingId(peer.id) || !isGatewayBindingId(binding.sandboxId)) return false;
+    const declaration = payload1.gw;
+    if (!declaration) return false;
+    const verified = verifyGatewayFenceDeclaration(declaration, { deviceId: peer.id, sandboxId: binding.sandboxId }, fencing.trustedKeys);
+    if (!verified.ok || declaration.e <= binding.highWaterEpoch) return false;
+    for (const live of this.#live) {
+      if (live.context.peer.kind === "device" && live.context.peer.id === peer.id) live.session.shutdown();
+    }
+    return this.#devices.acceptGatewayEpoch?.(peer.id, declaration.e) === true;
   }
 
   /** Removal: the phone hears 4001 ("removed from your computer"). A narrowed route closes only relay sessions. */

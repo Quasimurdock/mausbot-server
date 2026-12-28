@@ -1,6 +1,7 @@
 // The reference phone: dials a route with Node's built-in WebSocket client and returns an open session. Used by the
 // interop and integration tests, and by a desktop reaching another desktop.
 import { b64u } from "./credentials.ts";
+import type { GatewayDeclaration } from "./fencing.ts";
 import { E2ESession, SEND_BUFFER_HIGH, SessionClosed, type RecordTransport } from "./session.ts";
 import { HANDSHAKE_DEADLINE_MS, TRANSPORT_RELAY, type KeyPair, type TransportByte } from "./noise.ts";
 
@@ -15,6 +16,8 @@ export interface DialOptions {
   remoteStatic: Uint8Array;
   psk: Uint8Array;
   app: string;
+  /** GW-604: web-gateway epoch declaration to carry in payload1.gw. */
+  gw?: GatewayDeclaration;
   /** On the relay: the hostId and this device's admission value, sent before the handshake. */
   relay?: { hostId: Uint8Array; adm: Uint8Array };
   timeoutMs?: number;

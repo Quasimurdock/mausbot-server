@@ -16,11 +16,18 @@ import {
   verifyRelayToken,
 } from "../../src/e2e/credentials.ts";
 import { parseDescriptor } from "../../src/e2e/descriptor.ts";
+import {
+  gatewayFenceMessage,
+  signGatewayFenceDeclaration,
+  verifyGatewayFenceDeclaration,
+} from "../../src/e2e/fencing.ts";
 import { VECTORS_FILE, VECTORS_HASH_FILE, vectorsText } from "../../src/e2e/gen-vectors.ts";
 import {
   computerAccept,
+  encodePayload1,
   isPublicKey,
   keyPairFromPrivate,
+  parsePayload1,
   phoneHello,
   type SessionKeys,
   type TraceStep,
@@ -317,5 +324,53 @@ describe("V9 relay messages", () => {
     const [device, pairing] = v.V1.credentials;
     expect(v.V9.host[1].set).toEqual([device.admHash, pairing.admHash]);
     expect(v.V9.phone[0]).toEqual({ t: "phone", v: 1, hid: v.V1.hostIdB64u, adm: device.admB64u });
+  });
+});
+
+describe("V10 gateway epoch fencing", () => {
+  it("builds the exact signed context, payload1 and signature from the pinned inputs", () => {
+    const key = ed25519PrivateKey(bytes(v.V10.signingKeySeed));
+    expect(ed25519RawPublicKey(key).toString("hex")).toBe(v.V10.publicKey);
+    expect(gatewayFenceMessage(v.V10.deviceId, v.V10.sandboxId, v.V10.epoch).toString("hex")).toBe(v.V10.message);
+    expect(signGatewayFenceDeclaration({ deviceId: v.V10.deviceId, sandboxId: v.V10.sandboxId, epoch: v.V10.epoch }, key)).toEqual(
+      v.V10.declaration,
+    );
+    const payload1 = encodePayload1(bytes(v.inputs.conn), "web-gateway/0.1.0", v.V10.declaration);
+    expect(payload1.toString("hex")).toBe(v.V10.payload1Hex);
+    expect(payload1.toString("utf8")).toBe(v.V10.payload1Json);
+    expect(parsePayload1(payload1)).toEqual(v.V10.parsed);
+    expect(v.V10.parsed.gw).toEqual(v.V10.declaration);
+  });
+
+  it("carries the declaration through the handshake", () => {
+    const payload1 = Buffer.from(v.V10.payload1Json, "utf8");
+    const hello = phoneHello(
+      { remoteStatic: T.publicKey, psk: PSKS.device, transport: 1, ephemeral: phoneE },
+      payload1,
+      v.inputs.connB64u,
+    );
+    const accepted = computerAccept(
+      { staticKey: T, transport: 1, candidates: [{ id: "device", psk: PSKS.device }], ephemeral: computerE },
+      hello.message1,
+    );
+    expect(accepted?.payload1.gw).toEqual(v.V10.declaration);
+  });
+
+  it.each(v.V10.verify as Array<{
+    name: string;
+    declaration: { e: number; s: string } | null;
+    deviceId: string;
+    sandboxId: string;
+    keys: string[];
+    ok: boolean;
+    reason?: string;
+  }>)("verify: $name", (c) => {
+    const result = verifyGatewayFenceDeclaration(
+      c.declaration ?? undefined,
+      { deviceId: c.deviceId, sandboxId: c.sandboxId },
+      c.keys.map((key) => bytes(key)),
+    );
+    expect(result.ok).toBe(c.ok);
+    if (!result.ok) expect(result.reason).toBe(c.reason);
   });
 });

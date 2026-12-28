@@ -558,6 +558,50 @@
     "expect": "close_4001"
    },
    {
+    "name": "payload1_gw_not_object",
+    "about": "decrypts, but payload1.gw is not an object",
+    "side": "computer",
+    "transport": 1,
+    "candidates": [
+     "device"
+    ],
+    "message1": "04741e49028e83fac83d7311d1b26de98ad89e949c45cbb2f3fd1dfdeb224c4549cbd8578de0ccb63b6d47a888d159181f7175e81db157c0d119faae0ef82fc03dc55565eaaebba489f64da6c74544feec35feb8c3558f3f41a93547593259f658613a3b235caf597b4cbf7daf9ab89a2612fc3c341b74e16cba721b8c396ca0189c357456b265f7e01afb738f2c6fd86c81",
+    "expect": "close_4001"
+   },
+   {
+    "name": "payload1_gw_zero_epoch",
+    "about": "decrypts, but payload1.gw.e is 0",
+    "side": "computer",
+    "transport": 1,
+    "candidates": [
+     "device"
+    ],
+    "message1": "04741e49028e83fac83d7311d1b26de98ad89e949c45cbb2f3fd1dfdeb224c4549cbd8578de0ccb63b6d47a888d159181f7175e81db157c0d119faae0ef82fc03dc55565eaaebba489f64da6c74544feec35feb8c3558f3f41a93547593259f658613a3b235caf597b4cbf7daf9ab89a2612fc3c341b74e16cba721b8c3935fa5fc34979440ed2ddbfc77330a723ddfd922cd38abbd22af651370e07925269acc523202d3c6a29494cf23ed6fb98b94f0c1069b17d1d38719fb29c36c6d162198a00290b1c47d8950991a9204a1f5b1b01acf1c4c1abbbb94d112bc897336cc4cc447f5f6a2f42118f48336bc6ea6a7513238f",
+    "expect": "close_4001"
+   },
+   {
+    "name": "payload1_gw_fractional_epoch",
+    "about": "decrypts, but payload1.gw.e is 1.5",
+    "side": "computer",
+    "transport": 1,
+    "candidates": [
+     "device"
+    ],
+    "message1": "04741e49028e83fac83d7311d1b26de98ad89e949c45cbb2f3fd1dfdeb224c4549cbd8578de0ccb63b6d47a888d159181f7175e81db157c0d119faae0ef82fc03dc55565eaaebba489f64da6c74544feec35feb8c3558f3f41a93547593259f658613a3b235caf597b4cbf7daf9ab89a2612fc3c341b74e16cba721b8c3935fa5fc3497846198dddf6c70853a723ddfd922cd38abbd22af651370e07925269acc523202d3c6a29494cf23ed6fb98b94f0c1069b17d1d38719fb29c36c6d162198a00290b1c47d8950991a9204a1f5b1b01acf1c4c1abbbb94d112bc897336cc4af7820b9e344634a7f15a0fd7aec924a4636285b63",
+    "expect": "close_4001"
+   },
+   {
+    "name": "payload1_gw_short_signature",
+    "about": "decrypts, but payload1.gw.s is 63 bytes",
+    "side": "computer",
+    "transport": 1,
+    "candidates": [
+     "device"
+    ],
+    "message1": "04741e49028e83fac83d7311d1b26de98ad89e949c45cbb2f3fd1dfdeb224c4549cbd8578de0ccb63b6d47a888d159181f7175e81db157c0d119faae0ef82fc03dc55565eaaebba489f64da6c74544feec35feb8c3558f3f41a93547593259f658613a3b235caf597b4cbf7daf9ab89a2612fc3c341b74e16cba721b8c3935fa5fc34978440ed2ddbfc77330a723ddfd922cd38abbd22af651370e07925269acc523202d3c6a29494cf23ed6fb98b94f0c1069b17d1d38719fb29c36c6d162198a00290b1c47d8950991a9204a1f5b1b01acf1c4c1abbbb94d112bc897330ff8930fb4be300a5a3fdc9718c9c9cc315dec",
+    "expect": "close_4001"
+   },
+   {
     "name": "message2_other_key",
     "about": "message 2 from a responder holding a different T (a key swap)",
     "side": "phone",
@@ -2559,6 +2603,142 @@
     "v": 1,
     "hid": "lz81isB3BuNV6rHgYgG3Wg",
     "adm": "KAQBzgNgwzpc7skfALnkuGui6ZcnBhAId8V6wenc-xQ"
+   }
+  ]
+ },
+ "V10": {
+  "context": "omb-gw-fence.v1",
+  "deviceId": "6f1c2a4e-8b3d-4c5f-9a7e-1d2b3c4d5e6f",
+  "sandboxId": "omb-gw-0123456789ab",
+  "epoch": 7,
+  "signingKeySeed": "65035ea5e874360ae6c72810da37afdd1a560cb6e802d285e5e077af3b2aea9e",
+  "publicKey": "e004c20661781dcad4ce9fb4d08509e5ddd2a9b9fedcb690f715c439ae50a380",
+  "publicKeyB64u": "4ATCBmF4HcrUzp-00IUJ5d3Sqbn-3LaQ9xXEOa5Qo4A",
+  "otherPublicKey": "a8c6230825069e4372d209753a6044a268bc54f8ca27af160a1c9a85687d7063",
+  "message": "6f6d622d67772d66656e63652e7631000000002436663163326134652d386233642d346335662d396137652d316432623363346435653666000000136f6d622d67772d3031323334353637383961620000000000000007",
+  "declaration": {
+   "e": 7,
+   "s": "i4FytSrVIdK47jFtA6DrGyYgTa__30y1jc_V2MT77VWHCs7Tesj7MySUAD0dfgd_LgARKFgSP-c9EGVGlopaAg"
+  },
+  "payload1Json": "{\"v\":1,\"conn\":\"XkCuA2LSB-yRqiCTmMwKqQ\",\"app\":\"web-gateway/0.1.0\",\"gw\":{\"e\":7,\"s\":\"i4FytSrVIdK47jFtA6DrGyYgTa__30y1jc_V2MT77VWHCs7Tesj7MySUAD0dfgd_LgARKFgSP-c9EGVGlopaAg\"}}",
+  "payload1Hex": "7b2276223a312c22636f6e6e223a22586b437541324c53422d7952716943546d4d774b7151222c22617070223a227765622d676174657761792f302e312e30222c226777223a7b2265223a372c2273223a22693446797453725649644b34376a4674413644724779596754615f5f333079316a635f56324d5437375657484373375465736a374d795355414430646667645f4c6741524b466753502d6339454756476c6f70614167227d7d",
+  "parsed": {
+   "v": 1,
+   "conn": "XkCuA2LSB-yRqiCTmMwKqQ",
+   "app": "web-gateway/0.1.0",
+   "gw": {
+    "e": 7,
+    "s": "i4FytSrVIdK47jFtA6DrGyYgTa__30y1jc_V2MT77VWHCs7Tesj7MySUAD0dfgd_LgARKFgSP-c9EGVGlopaAg"
+   }
+  },
+  "verify": [
+   {
+    "name": "valid",
+    "declaration": {
+     "e": 7,
+     "s": "i4FytSrVIdK47jFtA6DrGyYgTa__30y1jc_V2MT77VWHCs7Tesj7MySUAD0dfgd_LgARKFgSP-c9EGVGlopaAg"
+    },
+    "deviceId": "6f1c2a4e-8b3d-4c5f-9a7e-1d2b3c4d5e6f",
+    "sandboxId": "omb-gw-0123456789ab",
+    "keys": [
+     "e004c20661781dcad4ce9fb4d08509e5ddd2a9b9fedcb690f715c439ae50a380"
+    ],
+    "ok": true
+   },
+   {
+    "name": "valid_second_trusted_key",
+    "declaration": {
+     "e": 7,
+     "s": "i4FytSrVIdK47jFtA6DrGyYgTa__30y1jc_V2MT77VWHCs7Tesj7MySUAD0dfgd_LgARKFgSP-c9EGVGlopaAg"
+    },
+    "deviceId": "6f1c2a4e-8b3d-4c5f-9a7e-1d2b3c4d5e6f",
+    "sandboxId": "omb-gw-0123456789ab",
+    "keys": [
+     "a8c6230825069e4372d209753a6044a268bc54f8ca27af160a1c9a85687d7063",
+     "e004c20661781dcad4ce9fb4d08509e5ddd2a9b9fedcb690f715c439ae50a380"
+    ],
+    "ok": true
+   },
+   {
+    "name": "wrong_device",
+    "declaration": {
+     "e": 7,
+     "s": "i4FytSrVIdK47jFtA6DrGyYgTa__30y1jc_V2MT77VWHCs7Tesj7MySUAD0dfgd_LgARKFgSP-c9EGVGlopaAg"
+    },
+    "deviceId": "00000000-0000-4000-8000-000000000000",
+    "sandboxId": "omb-gw-0123456789ab",
+    "keys": [
+     "e004c20661781dcad4ce9fb4d08509e5ddd2a9b9fedcb690f715c439ae50a380"
+    ],
+    "ok": false,
+    "reason": "signature"
+   },
+   {
+    "name": "wrong_sandbox",
+    "declaration": {
+     "e": 7,
+     "s": "i4FytSrVIdK47jFtA6DrGyYgTa__30y1jc_V2MT77VWHCs7Tesj7MySUAD0dfgd_LgARKFgSP-c9EGVGlopaAg"
+    },
+    "deviceId": "6f1c2a4e-8b3d-4c5f-9a7e-1d2b3c4d5e6f",
+    "sandboxId": "omb-gw-ffffffffffff",
+    "keys": [
+     "e004c20661781dcad4ce9fb4d08509e5ddd2a9b9fedcb690f715c439ae50a380"
+    ],
+    "ok": false,
+    "reason": "signature"
+   },
+   {
+    "name": "wrong_key",
+    "declaration": {
+     "e": 7,
+     "s": "i4FytSrVIdK47jFtA6DrGyYgTa__30y1jc_V2MT77VWHCs7Tesj7MySUAD0dfgd_LgARKFgSP-c9EGVGlopaAg"
+    },
+    "deviceId": "6f1c2a4e-8b3d-4c5f-9a7e-1d2b3c4d5e6f",
+    "sandboxId": "omb-gw-0123456789ab",
+    "keys": [
+     "a8c6230825069e4372d209753a6044a268bc54f8ca27af160a1c9a85687d7063"
+    ],
+    "ok": false,
+    "reason": "signature"
+   },
+   {
+    "name": "tampered_epoch",
+    "declaration": {
+     "e": 8,
+     "s": "i4FytSrVIdK47jFtA6DrGyYgTa__30y1jc_V2MT77VWHCs7Tesj7MySUAD0dfgd_LgARKFgSP-c9EGVGlopaAg"
+    },
+    "deviceId": "6f1c2a4e-8b3d-4c5f-9a7e-1d2b3c4d5e6f",
+    "sandboxId": "omb-gw-0123456789ab",
+    "keys": [
+     "e004c20661781dcad4ce9fb4d08509e5ddd2a9b9fedcb690f715c439ae50a380"
+    ],
+    "ok": false,
+    "reason": "signature"
+   },
+   {
+    "name": "tampered_signature",
+    "declaration": {
+     "e": 7,
+     "s": "ioFytSrVIdK47jFtA6DrGyYgTa__30y1jc_V2MT77VWHCs7Tesj7MySUAD0dfgd_LgARKFgSP-c9EGVGlopaAg"
+    },
+    "deviceId": "6f1c2a4e-8b3d-4c5f-9a7e-1d2b3c4d5e6f",
+    "sandboxId": "omb-gw-0123456789ab",
+    "keys": [
+     "e004c20661781dcad4ce9fb4d08509e5ddd2a9b9fedcb690f715c439ae50a380"
+    ],
+    "ok": false,
+    "reason": "signature"
+   },
+   {
+    "name": "missing",
+    "declaration": null,
+    "deviceId": "6f1c2a4e-8b3d-4c5f-9a7e-1d2b3c4d5e6f",
+    "sandboxId": "omb-gw-0123456789ab",
+    "keys": [
+     "e004c20661781dcad4ce9fb4d08509e5ddd2a9b9fedcb690f715c439ae50a380"
+    ],
+    "ok": false,
+    "reason": "missing"
    }
   ]
  }

@@ -3,6 +3,7 @@
 import { createCipheriv, createDecipheriv, createECDH, hkdfSync, randomBytes } from "node:crypto";
 
 import { b64u, fromB64u, sha256 } from "./credentials.ts";
+import { GATEWAY_SIGNATURE_BYTES, type GatewayDeclaration } from "./fencing.ts";
 
 export const PROTOCOL_NAME = "Noise_NKpsk0_P256_AESGCM_SHA256";
 export const PUBLIC_KEY_BYTES = 65;
@@ -288,10 +289,12 @@ export interface Payload1 {
   v: 1;
   conn: string;
   app?: string;
+  /** GW-604: web-gateway epoch declaration; absent for ordinary devices and old clients. */
+  gw?: GatewayDeclaration;
 }
 
-export function encodePayload1(conn: Uint8Array, app: string): Buffer {
-  return Buffer.from(JSON.stringify({ v: 1, conn: b64u(conn), app }), "utf8");
+export function encodePayload1(conn: Uint8Array, app: string, gw?: GatewayDeclaration): Buffer {
+  return Buffer.from(JSON.stringify({ v: 1, conn: b64u(conn), app, ...(gw ? { gw: { e: gw.e, s: gw.s } } : {}) }), "utf8");
 }
 
 export function encodePayload2(conn: string): Buffer {
@@ -310,12 +313,25 @@ function jsonObject(bytes: Uint8Array): Record<string, unknown> | null {
 const isConn = (value: unknown): value is string =>
   typeof value === "string" && fromB64u(value)?.length === CONN_BYTES;
 
+function parseGatewayDeclaration(value: unknown): GatewayDeclaration | null {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const record = value as Record<string, unknown>;
+  if (typeof record.e !== "number" || !Number.isSafeInteger(record.e) || record.e < 1) return null;
+  if (typeof record.s !== "string" || fromB64u(record.s)?.length !== GATEWAY_SIGNATURE_BYTES) return null;
+  return { e: record.e, s: record.s };
+}
+
 /** Key order and whitespace are free; the fields are not. */
 export function parsePayload1(bytes: Uint8Array): Payload1 | null {
   if (bytes.length > MAX_HANDSHAKE_PAYLOAD) return null;
   const value = jsonObject(bytes);
   if (!value || value.v !== 1 || !isConn(value.conn)) return null;
   if (value.app !== undefined && (typeof value.app !== "string" || value.app.length > MAX_APP_CHARS)) return null;
+  if (value.gw !== undefined) {
+    const gw = parseGatewayDeclaration(value.gw);
+    if (!gw) return null;
+    return { v: 1, conn: value.conn, ...(typeof value.app === "string" ? { app: value.app } : {}), gw };
+  }
   return { v: 1, conn: value.conn, ...(typeof value.app === "string" ? { app: value.app } : {}) };
 }
 

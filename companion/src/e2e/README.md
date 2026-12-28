@@ -131,7 +131,9 @@ NKpsk0:
 2. Generate an ephemeral `e`. Write `e.pub` (65 bytes). `MixHash(e.pub)`, then `MixKey(e.pub)` (the psk rule).
 3. `MixKey(DH(e.priv, T.pub))`.
 4. Write `EncryptAndHash(payload1)`, where `payload1` is UTF-8 JSON of at most 512 bytes:
-   `{"v":1,"conn":"<b64u 16 random bytes>","app":"<platform/version, ≤40 chars>"}`.
+   `{"v":1,"conn":"<b64u 16 random bytes>","app":"<platform/version, ≤40 chars>","gw":{"e":<uint64 epoch>,"s":"<b64u signature>"}}`.
+   `app` and `gw` are optional: `app` is display only, and `gw` is carried only by a web gateway bound on the host
+   ("Host-side epoch fencing").
 
 The message is `e.pub(65) ‖ ciphertext(len(payload1) + 16)`.
 
@@ -142,6 +144,9 @@ The message is `e.pub(65) ‖ ciphertext(len(payload1) + 16)`.
 - Process `psk, e, es` for each candidate and try `DecryptAndHash`. The first success identifies the device.
 - No match, a bad point, or a `payload1` with `v ≠ 1` or missing `conn`: close with 4001 (section 11). Never answer with anything else.
 - A device restricted to "Wi-Fi and Tailscale only" is not a candidate when `transport = 0x01`.
+- A device the host flagged as a web gateway is admitted only when `payload1.gw` verifies for that device, its bound
+  sandbox and an epoch strictly above its persisted high-water mark; anything else closes 4001 before message 2
+  ("Host-side epoch fencing").
 
 **Message 2, computer to phone:**
 1. Generate `e`. Write `e.pub`. `MixHash(e.pub)`, then `MixKey(e.pub)`.
@@ -310,6 +315,9 @@ own the `sid`, and a `sid` is single-use with a 10 s life. The relay then splice
    (`426 {"error":"update_app"}`). The only exception is `/api/health`.
 5. Every AEAD failure, unexpected yamux frame or window violation closes the whole session. Nothing is skipped.
 6. Key and pin comparisons are full-length and constant-time.
+7. A web-gateway device whose `payload1.gw` is missing, malformed, signed by an untrusted key, bound to another
+   device, sandbox or epoch, or not above the persisted high-water mark is refused at the handshake with 4001. An
+   accepted higher epoch closes that device's existing live sessions before message 2 is sent.
 
 ## 12. What the phone shows (error → one line)
 
@@ -337,6 +345,15 @@ These make the sections above exact where an implementation could otherwise choo
 - `payload2` is checked the same way: `v` must be 1 and `conn` must equal the one sent.
 - The computer tries every candidate psk, not only until the first match, so timing doesn't reveal which device it is.
 - Vector tests feed `payload1` and `payload2` as exact bytes, since JSON encoders differ in key order.
+
+**Gateway fencing (GW-604)**
+- `payload1.gw`, when present, is an object with `e` an integer ≥ 1 and `s` strict b64u of exactly 64 bytes. Any other
+  `gw` value fails `payload1` and closes 4001 (V6 `payload1_gw_not_object`, `payload1_gw_zero_epoch`,
+  `payload1_gw_fractional_epoch`, `payload1_gw_short_signature`). A `payload1` without `gw` is unchanged.
+- The signature covers `"omb-gw-fence.v1" ‖ 0x00 ‖ u32be(len(deviceId)) ‖ deviceId ‖ u32be(len(sandboxId)) ‖ sandboxId ‖ u64be(epoch)`
+  (V10 `message`); `deviceId` and `sandboxId` match `^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$`.
+- Only a device flagged as a web gateway on the host is checked: a `gw` from an unflagged device is ignored, and
+  `payload1.app` never decides anything. See "Host-side epoch fencing".
 
 **Records**
 - A record is 16 to 65,535 bytes. An empty or longer one closes the session (4000).
@@ -385,7 +402,7 @@ These make the sections above exact where an implementation could otherwise choo
 
 ## 14. Test vectors
 
-`vectors/v1.json` holds V1 to V9; `vectors/v1.sha256` pins it. Copies elsewhere check the SHA-256 so a stale copy fails.
+`vectors/v1.json` holds V1 to V10; `vectors/v1.sha256` pins it. Copies elsewhere check the SHA-256 so a stale copy fails.
 Binary is hex unless a field name ends in `B64u`. Implementations take fixed ephemeral keys and exact payload bytes in
 tests.
 
@@ -400,12 +417,51 @@ tests.
 | V7 | Pairing descriptors: valid ones and their parsed form; invalid ones and `reject` or `update` |
 | V8 | Relay token: mint, and verify cases |
 | V9 | Relay protocol messages for the vector host (informative) |
+| V10 | Gateway epoch fencing: the signed context (`message`), key, declaration, `payload1` with `gw`, and verify cases (valid, second trusted key, wrong device/sandbox/key, tampered epoch/signature, missing) |
 
 **Session scripts (V6 `sessions`).** Run the steps against a fresh mux in `role`. `{"open":true}` opens a stream from the
 phone. `{"consume":{"stream":1,"bytes":N}}` reports N bytes consumed. `{"in":{"header":…,"payload":…}}` delivers one
 frame; `"fill": 0` instead of `payload` means `length` zero bytes. With `"accept":"immediate"` the computer accepts each
 stream as it opens; with `"never"` it doesn't. The expectation is either `errorAt` (the index of the step that must be
 refused) or `sent` (every frame the mux sent, in order).
+
+## Host-side epoch fencing (GW-604, optional)
+
+A web gateway is a phone-shaped client holding one host device identity, and a control plane may move that identity
+between sandboxes. To keep two sandboxes from being "the same device" at once, a web gateway carries an optional
+epoch declaration in `payload1.gw` and the host enforces it.
+
+**Declaration.** `payload1.gw` is `{"e": <uint64 epoch>, "s": "<signature>"}`:
+- `e` is a JSON integer ≥ 1 (safe integer range) and `s` is strict b64u of exactly 64 bytes (Ed25519); both fields are
+  required when `gw` is present, and any other shape fails `payload1` parsing (close 4001).
+- `payload1` without `gw` is exactly section 5. Ordinary phones and old clients never send it.
+
+**Signed context.** The control plane signs these exact bytes with an Ed25519 key:
+`"omb-gw-fence.v1" ‖ 0x00 ‖ u32be(len(deviceId)) ‖ deviceId ‖ u32be(len(sandboxId)) ‖ sandboxId ‖ u64be(epoch)`
+where lengths are UTF-8 byte counts, `deviceId` is the host `DeviceRecord` id and `sandboxId` is the sandbox bound to
+that device (both matching `^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$`). The context string keeps these signatures from being
+reused as any other control-plane signature. V10 pins the bytes and signatures.
+
+**Host configuration.** The host is given one or more trusted control-plane Ed25519 public keys (raw 32 bytes;
+comma-separated strict b64u as an operator setting). A host with no trusted key admits no web-gateway device: fencing
+fails closed.
+
+**Enforcement.** Only a device the host flagged as a web gateway is checked — its `DeviceRecord` holds a gateway
+binding (`sandboxId`) and the persisted `highWaterEpoch`. On message 1, once the handshake identifies the device and
+before message 2 is sent:
+1. The signature must verify under a trusted key for this device id and this bound `sandboxId`.
+2. `e` must be strictly greater than the persisted high-water epoch (`e > highWaterEpoch`): an old epoch, the same
+   epoch again (a replay), a forged or a rolled-back epoch closes 4001.
+3. On acceptance the host closes that device's existing live sessions **first**, persists `e` as the new
+   high-water epoch, then sends message 2. A restart reloads the mark from the device record.
+4. Devices without the gateway flag — ordinary phones, old clients, or an unflagged device carrying a stray `gw` — are
+   admitted exactly as before. `payload1.app = "web-gateway/…"` stays display only; the flag is host-side.
+
+**Implementations.** `fencing.ts` (signed context, sign/verify, trusted-key parsing), `noise.ts` (`payload1.gw`
+encode/parse), `registry.ts` (`E2ERegistry.setGatewayFencing`, admission hook), `session.ts` (`authorize` before
+message 2; `PhoneSessionOptions.gw`), `phone.ts` (`DialOptions.gw`), `devices.ts` (`bindGateway`,
+`acceptGatewayEpoch`, persisted `DeviceRecord.gateway`). Tests: `companion/test/e2e/fencing.test.ts`, V6 malformed-`gw`
+cases and V10 in `vectors.test.ts`, evidence in `docs/verification/web-gateway-fencing.md`.
 
 ## Carrier upgrade: WebRTC DataChannel underneath the session (v1, optional)
 

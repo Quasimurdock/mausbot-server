@@ -19,11 +19,19 @@ import {
 } from "./credentials.ts";
 import { encodeDescriptor, parseDescriptor } from "./descriptor.ts";
 import {
+  gatewayFenceMessage,
+  signGatewayFenceDeclaration,
+  verifyGatewayFenceDeclaration,
+  type GatewayDeclaration,
+} from "./fencing.ts";
+import {
   computerAccept,
   dh,
+  encodePayload1,
   encodePayload2,
   keyPairFromPrivate,
   nonceBytes,
+  parsePayload1,
   phoneHello,
   prologue,
   TRANSPORT_DIRECT,
@@ -106,11 +114,13 @@ export const INPUTS = {
   hostId: label("omb-e2e vector host").subarray(0, 16),
   conn: label("omb-e2e vector conn").subarray(0, 16),
   tokenKeySeed: label("omb-e2e vector token key"),
+  fenceKeySeed: label("omb-e2e vector fence key"),
   /** Must-fail inputs only. */
   otherTransportPrivate: scalar("omb-e2e vector T other"),
   otherDeviceToken: `omb_${b64u(label("omb-e2e vector other device token"))}`,
   otherConn: label("omb-e2e vector other conn").subarray(0, 16),
   otherTokenKeySeed: label("omb-e2e vector other token key"),
+  otherFenceKeySeed: label("omb-e2e vector other fence key"),
 };
 
 const T = keyPairFromPrivate(INPUTS.transportPrivate);
@@ -302,6 +312,10 @@ function v6Handshake() {
     computer("payload1_v2", "decrypts, but payload1 has v = 2", message1With(p1({ v: 2, conn: CONN, app: "vector/1" })), ["device"]),
     computer("payload1_no_conn", "decrypts, but payload1 has no conn", message1With(p1({ v: 1, app: "vector/1" })), ["device"]),
     computer("payload1_short_conn", "decrypts, but conn is 15 bytes", message1With(p1({ v: 1, conn: b64u(INPUTS.conn.subarray(0, 15)) })), ["device"]),
+    computer("payload1_gw_not_object", "decrypts, but payload1.gw is not an object", message1With(p1({ v: 1, conn: CONN, app: "vector/1", gw: "x" })), ["device"]),
+    computer("payload1_gw_zero_epoch", "decrypts, but payload1.gw.e is 0", message1With(p1({ v: 1, conn: CONN, app: "vector/1", gw: { e: 0, s: b64u(Buffer.alloc(64)) } })), ["device"]),
+    computer("payload1_gw_fractional_epoch", "decrypts, but payload1.gw.e is 1.5", message1With(p1({ v: 1, conn: CONN, app: "vector/1", gw: { e: 1.5, s: b64u(Buffer.alloc(64)) } })), ["device"]),
+    computer("payload1_gw_short_signature", "decrypts, but payload1.gw.s is 63 bytes", message1With(p1({ v: 1, conn: CONN, app: "vector/1", gw: { e: 1, s: b64u(Buffer.alloc(63)) } })), ["device"]),
     phone("message2_other_key", "message 2 from a responder holding a different T (a key swap)", swapped.message2),
     phone("message2_key_bit", "one bit flipped in the computer's e.pub", flip(relay.message2, 1)),
     phone("message2_ciphertext_bit", "one bit flipped in the payload ciphertext", flip(relay.message2, 65)),
@@ -635,6 +649,72 @@ function v9() {
   };
 }
 
+function v10() {
+  const signingKey = ed25519PrivateKey(INPUTS.fenceKeySeed);
+  const publicKey = ed25519RawPublicKey(signingKey);
+  const otherPublic = ed25519RawPublicKey(ed25519PrivateKey(INPUTS.otherFenceKeySeed));
+  const deviceId = "6f1c2a4e-8b3d-4c5f-9a7e-1d2b3c4d5e6f";
+  const sandboxId = "omb-gw-0123456789ab";
+  const epoch = 7;
+  const message = gatewayFenceMessage(deviceId, sandboxId, epoch);
+  const declaration = signGatewayFenceDeclaration({ deviceId, sandboxId, epoch }, signingKey);
+  const payload1 = encodePayload1(INPUTS.conn, "web-gateway/0.1.0", declaration);
+  const parsed = parsePayload1(payload1);
+  if (!parsed) throw new Error("gateway vector payload1 did not parse");
+  const cases: Array<{
+    name: string;
+    declaration: GatewayDeclaration | undefined;
+    deviceId: string;
+    sandboxId: string;
+    keys: Buffer[];
+  }> = [
+    { name: "valid", declaration, deviceId, sandboxId, keys: [publicKey] },
+    { name: "valid_second_trusted_key", declaration, deviceId, sandboxId, keys: [otherPublic, publicKey] },
+    { name: "wrong_device", declaration, deviceId: "00000000-0000-4000-8000-000000000000", sandboxId, keys: [publicKey] },
+    { name: "wrong_sandbox", declaration, deviceId, sandboxId: "omb-gw-ffffffffffff", keys: [publicKey] },
+    { name: "wrong_key", declaration, deviceId, sandboxId, keys: [otherPublic] },
+    { name: "tampered_epoch", declaration: { e: epoch + 1, s: declaration.s }, deviceId, sandboxId, keys: [publicKey] },
+    {
+      name: "tampered_signature",
+      declaration: { e: epoch, s: b64u(flip(Buffer.from(declaration.s, "base64url"), 0)) },
+      deviceId,
+      sandboxId,
+      keys: [publicKey],
+    },
+    { name: "missing", declaration: undefined, deviceId, sandboxId, keys: [publicKey] },
+  ];
+  return {
+    context: "omb-gw-fence.v1",
+    deviceId,
+    sandboxId,
+    epoch,
+    signingKeySeed: hex(INPUTS.fenceKeySeed),
+    publicKey: hex(publicKey),
+    publicKeyB64u: b64u(publicKey),
+    otherPublicKey: hex(otherPublic),
+    message: hex(message),
+    declaration,
+    payload1Json: payload1.toString("utf8"),
+    payload1Hex: hex(payload1),
+    parsed,
+    verify: cases.map((testCase) => {
+      const check = verifyGatewayFenceDeclaration(
+        testCase.declaration,
+        { deviceId: testCase.deviceId, sandboxId: testCase.sandboxId },
+        testCase.keys,
+      );
+      return {
+        name: testCase.name,
+        declaration: testCase.declaration ?? null,
+        deviceId: testCase.deviceId,
+        sandboxId: testCase.sandboxId,
+        keys: testCase.keys.map((key) => hex(key)),
+        ...(check.ok ? { ok: true } : { ok: false, reason: check.reason }),
+      };
+    }),
+  };
+}
+
 export function buildVectors() {
   return {
     about:
@@ -667,6 +747,7 @@ export function buildVectors() {
     V7: v7(),
     V8: v8(),
     V9: v9(),
+    V10: v10(),
   };
 }
 
